@@ -1,6 +1,9 @@
-from routes.products import products_bp
-
+from routes import (
+    products,
+    calc
+)
 
 bps = {
-    products_bp: "/products"
+    products.products_bp: "/products",
+    calc.calc_bp: "/calc"
 }

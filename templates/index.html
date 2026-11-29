@@ -1,10 +1,64 @@
-<!DOCTYPE>
-<html>
+<!DOCTYPE html>
+<html lang="pt-br">
 <head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Contagem - By Guibs</title>
+	<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
+	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css">
 </head>
-<body>
-	<h1>Running</h1>
+<body data-bs-theme="dark">
+	<nav class='
+		d-flex
+		justify-content-between
+		align-items-center
+		bg-primary 
+		text-center
+		p-2'
+	>
+		<span class='
+			fs-4 
+			fw-bold
+			align-items-center'
+		>
+			Contagem Dominos
+		</span>
+		<a class="btn">
+			<i class="bi bi-calculator">
+
+			</i>
+		</a>
+	</nav>
+	
+	<div 
+		class="
+			d-flex
+			justify-content-around
+		"
+		id="prods"
+	>
+		<div class="d-flex placeholder"> </div>
+
+	</div>
+
+	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js" integrity="sha384-WyOxWvTyr1QaMPfiPJSv76iReVthorl5uWlFtZPyK0IEB0hGzo9y5Bp9mYanr8Bu" crossorigin="anonymous"></script>
+	<script>
+		async function teste() {
+			const req = await fetch("/products")
+			const res = await req.json()
+
+			const prodsDiv = document
+			.getElementById("prods")
+
+			res.forEach(prod => {
+				const span = document
+				.createElement('span')
+
+				span.textContent = prod.name
+				
+				prodsDiv.appendChild(span)
+			});
+		}
+	</script>
 </body>
 </html>
-
