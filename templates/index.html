@@ -32,14 +32,14 @@
 	
 	<div 
 		class="
-			d-flex
-			justify-content-around
-			p-2 gap-4
+			d-flex flex-row
+			flex-wrap
+			p-2 gap-2
 		"
 		id="prods"
 	>
-			<div class="card w-50" aria-hidden="true">
-			  <img src="https://placehold.co/20x20" class="card-img-top placeholder" alt="...">
+			<div class="card flex-grow-1" style="flex-basis: 150px; max-width: 200px;" aria-hidden="true">
+			  <img src="" class="card-img-top placeholder">
 			  <div class="card-body">
 			    <h5 class="card-title placeholder-glow">
 			      <span class="placeholder col-6"></span>
@@ -53,6 +53,42 @@
 			    </p>
 			    <a class="btn btn-primary disabled placeholder col-6" aria-disabled="true"></a>
 			  </div>
+			</div>
+
+			<div class="card flex-grow-1" style="flex-basis: 150px; max-width: 200px;" aria-hidden="true">
+			  <img src="" class="card-img-top placeholder">
+			  <div class="card-body">
+			    <h5 class="card-title placeholder-glow">
+			      <span class="placeholder col-6"></span>
+			    </h5>
+			    <p class="card-text placeholder-glow">
+			      <span class="placeholder col-7"></span>
+			      <span class="placeholder col-4"></span>
+			      <span class="placeholder col-4"></span>
+			      <span class="placeholder col-6"></span>
+			      <span class="placeholder col-8"></span>
+			    </p>
+			    <a class="btn btn-primary disabled placeholder col-6" aria-disabled="true"></a>
+				</div>
+			</div>
+
+			<div class="card flex-grow-1" style="flex-basis: 150px; max-width: 200px;" aria-hidden="true">
+			  <img src="" class="card-img-top placeholder">
+			  <div class="card-body">
+			    <h5 class="card-title placeholder-glow">
+			      <span class="placeholder col-6"></span>
+			    </h5>
+			    <p class="card-text placeholder-glow">
+			      <span class="placeholder col-7"></span>
+			      <span class="placeholder col-4"></span>
+			      <span class="placeholder col-4"></span>
+			      <span class="placeholder col-6"></span>
+			      <span class="placeholder col-8"></span>
+			    </p>
+			    <a class="btn btn-primary disabled placeholder col-6" aria-disabled="true"></a>
+				</div>
+			</div>
+			  
 	</div>
 
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js" integrity="sha384-WyOxWvTyr1QaMPfiPJSv76iReVthorl5uWlFtZPyK0IEB0hGzo9y5Bp9mYanr8Bu" crossorigin="anonymous"></script>
@@ -60,19 +96,59 @@
 		async function teste() {
 			const req = await fetch("/products")
 			const res = await req.json()
-
-			const prodsDiv = document
-			.getElementById("prods")
+			
+			const prodsDiv = document.getElementById("prods")
+			prodsDiv.innerHTML = ''
 
 			res.forEach(prod => {
-				const span = document
-				.createElement('span')
-
-				span.textContent = prod.name
+				// Card gral
+				const card = document.createElement("div")
+				card.classList.add("card", "flex-grow-1")
+				card.style.flexBasis = "150px"
 				
-				prodsDiv.appendChild(span)
+				const imgProd = document.createElement("img")
+                // imgProd.src = prod.img
+
+				const card_body = document. createElement("div")
+				card_body.classList.add("card-body", 'd-flex', 'flex-column')
+				
+				const prodTitle = document.createElement('h5')
+				prodTitle.classList.add("card-title")
+				prodTitle.textContent = prod.name
+				
+				const prodQuantity = document.createElement("span")
+				prodQuantity.classList.add("fs-6")
+				prodQuantity.textContent = `Atual: ${prod.quantity}`
+
+				const prodOldQuantity = document.createElement("span")
+				prodOldQuantity.classList.add("fs-6")
+				const old = prod.old_quantity > 0 ? prod.old_quantity : 0
+				prodOldQuantity.textContent = `Ultima: ${old}`
+
+				const dateUpdate = new Date(prod.updated_at).toLocaleDateString("pt-br")
+
+				const prodUpdate = document.createElement("span")
+				prodUpdate.classList.add("fs-6")
+				prodUpdate.textContent = `Atualizado: ${dateUpdate}`
+				
+				const btnContar = document.createElement("button")
+				btnContar.classList.add("btn", "btn-primary", 'mt-4')
+				btnContar.textContent = 'Contagem'
+
+				card_body.appendChild(prodTitle)
+				card_body.appendChild(prodUpdate)
+				card_body.appendChild(prodQuantity)
+				card_body.appendChild(prodOldQuantity)
+				card_body.appendChild(btnContar)
+
+				card.appendChild(imgProd)
+				card.appendChild(card_body)
+
+				prodsDiv.appendChild(card)
 			});
 		}
+
+		teste()
 	</script>
 </body>
 </html>
