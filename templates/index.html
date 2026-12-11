@@ -1,154 +1,146 @@
-<!DOCTYPE html>
-<html lang="pt-br">
-<head>
-	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Contagem - By Guibs</title>
-	<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css">
-</head>
-<body data-bs-theme="dark">
-	<nav class='
-		d-flex
-		justify-content-between
-		align-items-center
-		bg-primary 
-		text-center
-		p-2'
-	>
-		<span class='
-			fs-4 
-			fw-bold
-			align-items-center'
-		>
-			Contagem Dominos
-		</span>
-		<a class="btn">
-			<i class="bi bi-calculator">
+{% extends "base.html" %}
 
-			</i>
-		</a>
-	</nav>
-	
-	<div 
-		class="
-			d-flex flex-row
-			flex-wrap
-			p-2 gap-2
-		"
-		id="prods"
-	>
-			<div class="card flex-grow-1" style="flex-basis: 150px; max-width: 200px;" aria-hidden="true">
-			  <img src="" class="card-img-top placeholder">
-			  <div class="card-body">
-			    <h5 class="card-title placeholder-glow">
-			      <span class="placeholder col-6"></span>
-			    </h5>
-			    <p class="card-text placeholder-glow">
-			      <span class="placeholder col-7"></span>
-			      <span class="placeholder col-4"></span>
-			      <span class="placeholder col-4"></span>
-			      <span class="placeholder col-6"></span>
-			      <span class="placeholder col-8"></span>
-			    </p>
-			    <a class="btn btn-primary disabled placeholder col-6" aria-disabled="true"></a>
-			  </div>
-			</div>
+{% block title %}Contagem diaria{% endblock %}
 
-			<div class="card flex-grow-1" style="flex-basis: 150px; max-width: 200px;" aria-hidden="true">
-			  <img src="" class="card-img-top placeholder">
-			  <div class="card-body">
-			    <h5 class="card-title placeholder-glow">
-			      <span class="placeholder col-6"></span>
-			    </h5>
-			    <p class="card-text placeholder-glow">
-			      <span class="placeholder col-7"></span>
-			      <span class="placeholder col-4"></span>
-			      <span class="placeholder col-4"></span>
-			      <span class="placeholder col-6"></span>
-			      <span class="placeholder col-8"></span>
-			    </p>
-			    <a class="btn btn-primary disabled placeholder col-6" aria-disabled="true"></a>
-				</div>
-			</div>
-
-			<div class="card flex-grow-1" style="flex-basis: 150px; max-width: 200px;" aria-hidden="true">
-			  <img src="" class="card-img-top placeholder">
-			  <div class="card-body">
-			    <h5 class="card-title placeholder-glow">
-			      <span class="placeholder col-6"></span>
-			    </h5>
-			    <p class="card-text placeholder-glow">
-			      <span class="placeholder col-7"></span>
-			      <span class="placeholder col-4"></span>
-			      <span class="placeholder col-4"></span>
-			      <span class="placeholder col-6"></span>
-			      <span class="placeholder col-8"></span>
-			    </p>
-			    <a class="btn btn-primary disabled placeholder col-6" aria-disabled="true"></a>
-				</div>
-			</div>
-			  
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+	<div>
+		<h4 class="mb-1">Contagem diaria</h4>
+		<div class="text-secondary small">
+			<span id="date-info">Carregando...</span>
+			<span class="mx-1">&middot;</span>
+			<span id="repeat-info">Produtos diarios aparecem todos os dias; semanais apenas aos domingos.</span>
+		</div>
 	</div>
+	<div class="d-flex align-items-center gap-2 flex-wrap">
+		<span id="progress-chip" class="badge badge-soft-secondary">--</span>
+		<span id="status-chip" class="badge badge-soft-secondary">--</span>
+		<button id="btn-open-close" class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#closeModal" disabled>
+			<i class="bi bi-lock-fill me-1"></i>Finalizar dia
+		</button>
+	</div>
+</div>
 
-	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js" integrity="sha384-WyOxWvTyr1QaMPfiPJSv76iReVthorl5uWlFtZPyK0IEB0hGzo9y5Bp9mYanr8Bu" crossorigin="anonymous"></script>
-	<script>
-		async function teste() {
-			const req = await fetch("/products")
-			const res = await req.json()
-			
-			const prodsDiv = document.getElementById("prods")
-			prodsDiv.innerHTML = ''
+<div id="closed-alert" class="alert alert-warning d-none flex-wrap align-items-center justify-content-between gap-2">
+	<div>
+		<i class="bi bi-lock-fill me-1"></i>
+		<strong>Contagem finalizada.</strong>
+		Os dados foram registrados no historico e nao podem mais ser alterados.
+	</div>
+	<div class="d-flex gap-2">
+		<a class="btn btn-sm btn-outline-dark" href="/historico">
+			<i class="bi bi-clock-history me-1"></i>Historico
+		</a>
+		<a class="btn btn-sm btn-dark" id="report-link" href="/relatorios">
+			<i class="bi bi-file-earmark-text me-1"></i>Relatorio Pulse
+		</a>
+	</div>
+</div>
 
-			res.forEach(prod => {
-				// Card gral
-				const card = document.createElement("div")
-				card.classList.add("card", "flex-grow-1")
-				card.style.flexBasis = "150px"
-				
-				const imgProd = document.createElement("img")
-                // imgProd.src = prod.img
+<div id="weekly-note" class="alert alert-info py-2 small d-none"></div>
 
-				const card_body = document. createElement("div")
-				card_body.classList.add("card-body", 'd-flex', 'flex-column')
-				
-				const prodTitle = document.createElement('h5')
-				prodTitle.classList.add("card-title")
-				prodTitle.textContent = prod.name
-				
-				const prodQuantity = document.createElement("span")
-				prodQuantity.classList.add("fs-6")
-				prodQuantity.textContent = `Atual: ${prod.quantity}`
+<div class="row g-2 mb-3">
+	<div class="col-6 col-md-3">
+		<div class="card stat-card h-100">
+			<div class="card-body py-2">
+				<div class="small text-secondary">Produtos hoje</div>
+				<div class="fs-4 fw-bold" id="stat-total">0</div>
+			</div>
+		</div>
+	</div>
+	<div class="col-6 col-md-3">
+		<div class="card stat-card h-100">
+			<div class="card-body py-2">
+				<div class="small text-secondary">Contados</div>
+				<div class="fs-4 fw-bold text-success" id="stat-counted">0</div>
+			</div>
+		</div>
+	</div>
+	<div class="col-6 col-md-3">
+		<div class="card stat-card h-100">
+			<div class="card-body py-2">
+				<div class="small text-secondary">Pendentes</div>
+				<div class="fs-4 fw-bold text-warning" id="stat-pending">0</div>
+			</div>
+		</div>
+	</div>
+	<div class="col-6 col-md-3">
+		<div class="card stat-card h-100">
+			<div class="card-body py-2">
+				<div class="small text-secondary">Alertas</div>
+				<div class="fs-4 fw-bold text-danger" id="stat-alerts">0</div>
+			</div>
+		</div>
+	</div>
+</div>
 
-				const prodOldQuantity = document.createElement("span")
-				prodOldQuantity.classList.add("fs-6")
-				const old = prod.old_quantity > 0 ? prod.old_quantity : 0
-				prodOldQuantity.textContent = `Ultima: ${old}`
+<div class="card shadow-sm">
+	<div class="card-header bg-body d-flex flex-wrap gap-2 justify-content-between align-items-center">
+		<div class="input-group input-group-sm search-box">
+			<span class="input-group-text"><i class="bi bi-search"></i></span>
+			<input id="search" class="form-control" type="search" placeholder="Buscar produto..." autocomplete="off" aria-label="Buscar produto">
+		</div>
+		<div class="small text-secondary" id="tolerance-hint"></div>
+	</div>
+	<div class="table-responsive">
+		<table class="table table-hover align-middle mb-0" id="products-table">
+			<thead class="table-dark">
+				<tr>
+					<th scope="col">Produto</th>
+					<th scope="col" class="text-center">Un.</th>
+					<th scope="col" class="text-end">Qtd anterior (OLD)</th>
+					<th scope="col" class="text-end" style="width: 190px;">Qtd atual</th>
+					<th scope="col" class="text-end">Diferenca</th>
+					<th scope="col" class="text-end">Alerta</th>
+				</tr>
+			</thead>
+			<tbody id="products-body">
+				<tr>
+					<td colspan="6">
+						<div class="empty-state">
+							<span class="spinner-border spinner-border-sm me-2"></span>Carregando produtos...
+						</div>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<div class="card-footer small text-secondary" id="footer-hint">
+		Digite a quantidade e pressione <kbd>Enter</kbd> para ir ao proximo produto. As alteracoes sao salvas automaticamente.
+	</div>
+</div>
 
-				const dateUpdate = new Date(prod.updated_at).toLocaleDateString("pt-br")
+<div class="modal fade" id="closeModal" tabindex="-1" aria-labelledby="closeModalLabel" aria-hidden="true">
+	<div class="modal-dialog modal-dialog-centered">
+		<div class="modal-content border-danger">
+			<div class="modal-header bg-danger-subtle">
+				<h5 class="modal-title" id="closeModalLabel">
+					<i class="bi bi-exclamation-triangle-fill me-1"></i>Finalizar o dia?
+				</h5>
+				<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+			</div>
+			<div class="modal-body">
+				<p class="mb-2">Ao confirmar esta operacao:</p>
+				<ul class="mb-3">
+					<li>A contagem sera encerrada.</li>
+					<li>Os dados serao registrados no historico.</li>
+					<li>Depois de finalizada, a contagem <strong>nao podera mais ser modificada</strong>.</li>
+					<li>O proximo ciclo de contagem sera preparado automaticamente.</li>
+				</ul>
+				<div class="alert alert-warning py-2 mb-0 small d-none" id="close-pending-warning"></div>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+				<button type="button" class="btn btn-danger" id="confirm-close" disabled>
+					<span class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
+					Sim, finalizar dia
+				</button>
+			</div>
+		</div>
+	</div>
+</div>
+{% endblock %}
 
-				const prodUpdate = document.createElement("span")
-				prodUpdate.classList.add("fs-6")
-				prodUpdate.textContent = `Atualizado: ${dateUpdate}`
-				
-				const btnContar = document.createElement("button")
-				btnContar.classList.add("btn", "btn-primary", 'mt-4')
-				btnContar.textContent = 'Contagem'
-
-				card_body.appendChild(prodTitle)
-				card_body.appendChild(prodUpdate)
-				card_body.appendChild(prodQuantity)
-				card_body.appendChild(prodOldQuantity)
-				card_body.appendChild(btnContar)
-
-				card.appendChild(imgProd)
-				card.appendChild(card_body)
-
-				prodsDiv.appendChild(card)
-			});
-		}
-
-		teste()
-	</script>
-</body>
-</html>
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/count.js') }}"></script>
+{% endblock %}

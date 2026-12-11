@@ -1,78 +1,150 @@
-from flask import Blueprint, request as rq
-from utils.infos import BadRequest, Created, Success
-from utils.db import db
-from models.product import Product
+from flask import Blueprint, jsonify, request as rq
+from sqlalchemy import func
 
-# Blueprint dos prosutos
+from models.counting import ClosingItem
+from models.product import Product
+from utils.counting import (
+    REPEATS,
+    UNITS,
+    current_count_date,
+    get_tolerance,
+    parse_quantity,
+    serialize_product,
+)
+from utils.db import db
+from utils.http import payload
+from utils.infos import BadRequest, Conflict, Created, NotFound, Success
+
+# Blueprint dos produtos
 products_bp = Blueprint("Produtos", __name__)
+
+
+def _find(ident):
+    if not ident:
+        return None
+    try:
+        return db.session.get(Product, int(ident))
+    except (TypeError, ValueError):
+        return None
+
 
 @products_bp.get("")
 def get():
-    id = rq.args.get("id")
-    # Obtem o produto do id
-    if id: products = Product.query.filter(Product.id == id).all()
-    # Obtem todos produts cadastrados
-    else: products = Product.query.all()
+    query = Product.query
+    term = (rq.args.get("q") or "").strip().lower()
+    if term:
+        query = query.filter(func.lower(Product.name).like(f"%{term}%"))
 
-    # Itera e gera o dicionario de retorno
-    return [
-        {
-            "id": product.id,
-            "name": product.name,
-            "old_quantity": product.old_quantity,
-            "quantity": product.quantity,
-            "updated_at": product.updated_at,
-            "on_system": product.on_system
-        } for product in products
-    ], 200
+    products = query.order_by(Product.name.asc()).all()
+    day = current_count_date()
+    tolerance = get_tolerance()
+    return jsonify([serialize_product(item, day, tolerance) for item in products]), 200
+
 
 @products_bp.post("")
 def create():
-    # Dados do produto
-    data = rq.form
-    print(data)
-    name = data.get("name")
-    quantity = data.get("quantity")
+    data = payload()
+    name = str(data.get("name") or "").strip()
+    unit = str(data.get("unit") or "").strip().upper()
+    repeat = str(data.get("repeat") or "").strip().lower()
 
-    # Caso nao seja passado nome nem quantidade
-    if not name or not quantity: return BadRequest()
+    if not name:
+        return BadRequest("Informe o nome do produto.")
+    if len(name) > 120:
+        return BadRequest("O nome deve ter no maximo 120 caracteres.")
+    if unit not in UNITS:
+        return BadRequest("Unidade invalida. Use KG ou UN.")
+    if repeat not in REPEATS:
+        return BadRequest("Frequencia invalida. Use daily ou weekly.")
 
-    # Criação do produto
-    new_product = Product(
-        name=name, 
-        quantity=quantity 
+    duplicate = Product.query.filter(func.lower(Product.name) == name.lower()).first()
+    if duplicate:
+        return Conflict("Ja existe um produto com este nome.")
+
+    quantity, error = parse_quantity(data.get("quantity"), allow_empty=True)
+    if error:
+        return BadRequest(f"Quantidade atual: {error}")
+
+    od_quantity, error = parse_quantity(data.get("od_quantity"), allow_empty=True)
+    if error:
+        return BadRequest(f"Quantidade anterior: {error}")
+
+    product = Product(
+        name=name,
+        unit=unit,
+        repeat=repeat,
+        quantity=quantity,
+        od_quantity=od_quantity,
     )
-    db.session.add(new_product)
+    db.session.add(product)
     db.session.commit()
 
-    return Created()
+    return jsonify({
+        "ok": True,
+        "msg": "Produto criado com sucesso",
+        "status": "Created",
+        "product": serialize_product(product),
+    }), 201
+
 
 @products_bp.patch("")
 def update():
-    id = rq.args.get("id")
-    # Obter produto alvo
-    prod = Product.query.filter(Product.id == id).first_or_404()
+    data = payload()
+    product = _find(rq.args.get("id") or data.get("id"))
+    if product is None:
+        return NotFound("Produto nao encontrado.")
 
-    # Dados para atualização
-    data = rq.form
-    name = data.get("name")
-    if name: prod.name = name
+    if "quantity" in data or "od_quantity" in data:
+        return BadRequest(
+            "Quantidades sao controladas pela contagem diaria, nao pelo cadastro."
+        )
 
-    quantity = data.get("quantity")
-    if quantity:
-        prod.old_quantity = prod.quantity
-        prod.quantity = quantity
+    name = str(data.get("name") or "").strip()
+    if name:
+        if len(name) > 120:
+            return BadRequest("O nome deve ter no maximo 120 caracteres.")
+        duplicate = (
+            Product.query.filter(func.lower(Product.name) == name.lower())
+            .filter(Product.id != product.id)
+            .first()
+        )
+        if duplicate:
+            return Conflict("Ja existe um produto com este nome.")
+        product.name = name
+
+    unit = str(data.get("unit") or "").strip().upper()
+    if unit:
+        if unit not in UNITS:
+            return BadRequest("Unidade invalida. Use KG ou UN.")
+        product.unit = unit
+
+    repeat = str(data.get("repeat") or "").strip().lower()
+    if repeat:
+        if repeat not in REPEATS:
+            return BadRequest("Frequencia invalida. Use daily ou weekly.")
+        product.repeat = repeat
 
     db.session.commit()
-    return Success("Alterado com sucesso!")
+    return jsonify({
+        "ok": True,
+        "msg": "Produto atualizado com sucesso",
+        "status": "Success",
+        "product": serialize_product(product),
+    }), 200
+
 
 @products_bp.delete("")
 def delete():
-    # Seleciona o produto
-    id = rq.args.get("id")
-    prod = Product.query.filter_by(id=id).first_or_404()
+    product = _find(rq.args.get("id"))
+    if product is None:
+        return NotFound("Produto nao encontrado.")
 
-    # Remove o produto
-    db.session.delete(prod)
+    has_history = ClosingItem.query.filter_by(product_id=product.id).first()
+    if has_history:
+        return Conflict(
+            "Produto possui historico de fechamento e nao pode ser removido."
+        )
+
+    db.session.delete(product)
     db.session.commit()
-    return Success("Removido com sucesso")
+    return Success("Produto removido com sucesso")

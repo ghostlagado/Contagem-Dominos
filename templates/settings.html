@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Configuracoes{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+	<div>
+		<h4 class="mb-1">Tolerancia de divergencias</h4>
+		<div class="small text-secondary">Parametros usados nos alertas de desperdicio e sobra da contagem diaria.</div>
+	</div>
+	<button class="btn btn-primary" type="button" id="save-settings">
+		<span class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
+		<i class="bi bi-check2 me-1"></i>Salvar configuracoes
+	</button>
+</div>
+
+<div class="alert alert-secondary small">
+	<i class="bi bi-info-circle me-1"></i>
+	A variacao e calculada sobre a quantidade anterior (OLD). Diferencas menores ou iguais ao minimo configurado sao ignoradas.
+	Desperdicio excessivo exibe alerta vermelho; sobra excessiva exibe alerta laranja.
+</div>
+
+<div class="row g-3" id="settings-cards">
+	<div class="col-12">
+		<div class="empty-state">
+			<span class="spinner-border spinner-border-sm me-2"></span>Carregando configuracoes...
+		</div>
+	</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/settings.js') }}"></script>
+{% endblock %}

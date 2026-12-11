@@ -1,0 +1,203 @@
+(() => {
+	'use strict';
+
+	const state = {
+		products: [],
+		filter: '',
+		modal: null,
+	};
+
+	const tbody = document.getElementById('products-body');
+	const filterInput = document.getElementById('product-filter');
+	const form = document.getElementById('product-form');
+	const modalElement = document.getElementById('productModal');
+	const modalTitle = document.getElementById('productModalTitle');
+	const idInput = document.getElementById('product-id');
+	const nameInput = document.getElementById('product-name');
+	const unitInput = document.getElementById('product-unit');
+	const repeatInput = document.getElementById('product-repeat');
+	const quantityInput = document.getElementById('product-quantity');
+	const odInput = document.getElementById('product-od-quantity');
+	const initialQuantities = document.getElementById('initial-quantities');
+	const editNote = document.getElementById('edit-quantity-note');
+	const saveButton = document.getElementById('save-product');
+	const saveLabel = document.getElementById('save-product-label');
+
+	document.addEventListener('DOMContentLoaded', () => {
+		state.modal = new bootstrap.Modal(modalElement);
+
+		document.getElementById('new-product').addEventListener('click', openCreate);
+		filterInput.addEventListener('input', () => {
+			state.filter = filterInput.value.trim().toLowerCase();
+			render();
+		});
+		form.addEventListener('submit', submit);
+		modalElement.addEventListener('hidden.bs.modal', resetForm);
+		load();
+	});
+
+	async function load() {
+		const result = await App.api('/products');
+		if (!result.ok) {
+			App.toast(result.message || 'Falha ao carregar os produtos.', 'danger');
+			render();
+			return;
+		}
+		state.products = result.data || [];
+		render();
+	}
+
+	function filtered() {
+		if (!state.filter) {
+			return state.products;
+		}
+		return state.products.filter((product) =>
+			product.name.toLowerCase().includes(state.filter)
+		);
+	}
+
+	function render() {
+		const list = filtered();
+		if (list.length === 0) {
+			const message = state.products.length === 0
+				? 'Nenhum produto cadastrado. Clique em <strong>Novo produto</strong> para comecar.'
+				: 'Nenhum produto encontrado para esta busca.';
+			tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><i class="bi bi-box"></i>${message}</div></td></tr>`;
+			return;
+		}
+
+		tbody.innerHTML = list.map((product) => `
+			<tr>
+				<td class="fw-semibold">${App.escapeHtml(product.name)}</td>
+				<td class="text-center"><span class="badge unit-badge">${product.unit}</span></td>
+				<td class="text-center">
+					${product.repeat === 'weekly'
+						? '<span class="badge text-bg-info">Semanal</span>'
+						: '<span class="badge badge-soft-success">Diaria</span>'}
+				</td>
+				<td class="text-end num text-secondary">${App.fmtQty(product.od_quantity)}</td>
+				<td class="text-end num">${App.fmtQty(product.quantity)}</td>
+				<td class="text-end small text-secondary">${App.formatDateTime(product.updated_at)}</td>
+				<td class="text-end">
+					<div class="btn-group btn-group-sm">
+						<button class="btn btn-outline-secondary" type="button" data-edit="${product.id}" title="Editar">
+							<i class="bi bi-pencil"></i>
+						</button>
+						<button class="btn btn-outline-danger" type="button" data-delete="${product.id}" title="Remover">
+							<i class="bi bi-trash"></i>
+						</button>
+					</div>
+				</td>
+			</tr>
+		`).join('');
+
+		tbody.querySelectorAll('[data-edit]').forEach((button) => {
+			button.addEventListener('click', () => openEdit(Number(button.dataset.edit)));
+		});
+		tbody.querySelectorAll('[data-delete]').forEach((button) => {
+			button.addEventListener('click', () => removeProduct(Number(button.dataset.delete)));
+		});
+	}
+
+	function resetForm() {
+		form.reset();
+		idInput.value = '';
+		form.classList.remove('was-validated');
+		[nameInput, quantityInput, odInput].forEach((input) => input.classList.remove('is-invalid'));
+		quantityInput.value = '';
+		odInput.value = '';
+		modalTitle.textContent = 'Novo produto';
+		saveLabel.textContent = 'Salvar';
+		initialQuantities.classList.remove('d-none');
+		editNote.classList.add('d-none');
+	}
+
+	function openCreate() {
+		resetForm();
+		state.modal.show();
+		setTimeout(() => nameInput.focus(), 200);
+	}
+
+	function openEdit(id) {
+		const product = state.products.find((item) => item.id === id);
+		if (!product) {
+			return;
+		}
+		resetForm();
+		idInput.value = String(product.id);
+		nameInput.value = product.name;
+		unitInput.value = product.unit;
+		repeatInput.value = product.repeat;
+		quantityInput.value = '';
+		odInput.value = '';
+		initialQuantities.classList.add('d-none');
+		editNote.classList.remove('d-none');
+		modalTitle.textContent = 'Editar produto';
+		saveLabel.textContent = 'Salvar alteracoes';
+		state.modal.show();
+	}
+
+	async function submit(event) {
+		event.preventDefault();
+		if (!nameInput.value.trim()) {
+			nameInput.classList.add('is-invalid');
+			return;
+		}
+		nameInput.classList.remove('is-invalid');
+
+		const editing = Boolean(idInput.value);
+		const body = {
+			name: nameInput.value.trim(),
+			unit: unitInput.value,
+			repeat: repeatInput.value,
+		};
+
+		if (!editing) {
+			if (quantityInput.value !== '') {
+				body.quantity = Number(quantityInput.value);
+			}
+			if (odInput.value !== '') {
+				body.od_quantity = Number(odInput.value);
+			}
+		}
+
+		saveButton.disabled = true;
+		saveButton.querySelector('.spinner-border').classList.remove('d-none');
+
+		const result = editing
+			? await App.api(`/products?id=${idInput.value}`, { method: 'PATCH', body })
+			: await App.api('/products', { method: 'POST', body });
+
+		saveButton.disabled = false;
+		saveButton.querySelector('.spinner-border').classList.add('d-none');
+
+		if (!result.ok) {
+			if (result.status === 409) {
+				nameInput.classList.add('is-invalid');
+			}
+			App.toast(result.message || 'Nao foi possivel salvar o produto.', 'danger');
+			return;
+		}
+
+		App.toast(editing ? 'Produto atualizado.' : 'Produto criado.', 'success');
+		state.modal.hide();
+		await load();
+	}
+
+	async function removeProduct(id) {
+		const product = state.products.find((item) => item.id === id);
+		if (!product) {
+			return;
+		}
+		if (!window.confirm(`Remover o produto "${product.name}"?`)) {
+			return;
+		}
+		const result = await App.api(`/products?id=${id}`, { method: 'DELETE' });
+		if (!result.ok) {
+			App.toast(result.message || 'Nao foi possivel remover o produto.', 'danger');
+			return;
+		}
+		App.toast('Produto removido.', 'success');
+		await load();
+	}
+})();

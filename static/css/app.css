@@ -1,0 +1,246 @@
+:root {
+	--accent-waste: #dc3545;
+	--accent-surplus: #fd7e14;
+}
+
+body {
+	min-height: 100vh;
+}
+
+.app-main {
+	max-width: 1400px;
+	margin: 0 auto;
+}
+
+.navbar .nav-link.active {
+	font-weight: 700;
+	text-decoration: underline;
+	text-underline-offset: 0.35rem;
+}
+
+/* Contagem */
+.search-box {
+	max-width: 340px;
+	min-width: 200px;
+	flex: 1 1 220px;
+}
+
+.qty-group {
+	max-width: 190px;
+	margin-left: auto;
+}
+
+.qty-input {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+.qty-input::-webkit-outer-spin-button,
+.qty-input::-webkit-inner-spin-button {
+	-webkit-appearance: none;
+	margin: 0;
+}
+
+.qty-input[type="number"] {
+	-moz-appearance: textfield;
+	appearance: textfield;
+}
+
+.num {
+	font-variant-numeric: tabular-nums;
+}
+
+tr.row-waste {
+	box-shadow: inset 4px 0 0 0 var(--accent-waste);
+	background-color: rgba(220, 53, 69, 0.08);
+}
+
+tr.row-surplus {
+	box-shadow: inset 4px 0 0 0 var(--accent-surplus);
+	background-color: rgba(253, 126, 20, 0.08);
+}
+
+tr.row-waste:hover {
+	background-color: rgba(220, 53, 69, 0.14);
+}
+
+tr.row-surplus:hover {
+	background-color: rgba(253, 126, 20, 0.14);
+}
+
+.badge-soft-danger {
+	color: #ff8f9a;
+	background-color: rgba(220, 53, 69, 0.16);
+	border: 1px solid rgba(220, 53, 69, 0.45);
+}
+
+.badge-soft-warning {
+	color: #ffb95e;
+	background-color: rgba(253, 126, 20, 0.14);
+	border: 1px solid rgba(253, 126, 20, 0.45);
+}
+
+.badge-soft-success {
+	color: #7fdfae;
+	background-color: rgba(25, 135, 84, 0.16);
+	border: 1px solid rgba(25, 135, 84, 0.4);
+}
+
+.badge-soft-secondary {
+	color: var(--bs-secondary-color);
+	background-color: var(--bs-secondary-bg);
+	border: 1px solid var(--bs-border-color);
+}
+
+.unit-badge {
+	background-color: var(--bs-tertiary-bg);
+	color: var(--bs-body-color);
+	border: 1px solid var(--bs-border-color);
+	font-weight: 700;
+	letter-spacing: 0.03em;
+}
+
+.stat-card {
+	border: 1px solid var(--bs-border-color);
+	background-color: var(--bs-tertiary-bg);
+}
+
+/* Calculadora */
+.calc-card {
+	max-width: 520px;
+	margin: 0 auto;
+}
+
+.calc-display {
+	background-color: var(--bs-tertiary-bg);
+	border: 1px solid var(--bs-border-color);
+	border-radius: 0.75rem;
+	padding: 0.9rem 1.15rem;
+	text-align: right;
+}
+
+.calc-expression {
+	min-height: 1.4rem;
+	color: var(--bs-secondary-color);
+	font-size: 0.9rem;
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+
+.calc-value {
+	font-size: 2.6rem;
+	font-weight: 700;
+	line-height: 1.15;
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+
+.calc-value.calc-error {
+	color: var(--bs-danger);
+	font-size: 2rem;
+}
+
+.calc-grid {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 0.5rem;
+}
+
+.calc-btn {
+	height: 56px;
+	font-size: 1.2rem;
+	font-weight: 600;
+}
+
+.combobox {
+	position: relative;
+}
+
+.combobox-menu {
+	position: absolute;
+	top: calc(100% + 4px);
+	left: 0;
+	right: 0;
+	z-index: 1055;
+	max-height: 280px;
+	overflow-y: auto;
+}
+
+.combobox-item {
+	cursor: pointer;
+}
+
+.combobox-item.active {
+	background-color: var(--bs-primary);
+	color: #fff;
+}
+
+.combobox-item.active small {
+	color: rgba(255, 255, 255, 0.85) !important;
+}
+
+/* Historico / relatorios */
+.history-card {
+	transition: border-color 0.15s ease;
+}
+
+.history-card:hover {
+	border-color: var(--bs-primary);
+}
+
+.correction-item {
+	border-left: 3px solid var(--bs-info);
+}
+
+/* Utilidades */
+.empty-state {
+	text-align: center;
+	padding: 3rem 1rem;
+	color: var(--bs-secondary-color);
+}
+
+.empty-state i {
+	font-size: 2.5rem;
+	display: block;
+	margin-bottom: 0.75rem;
+	opacity: 0.6;
+}
+
+.text-mono {
+	font-family: var(--bs-font-monospace);
+}
+
+@media (max-width: 575.98px) {
+	.calc-value {
+		font-size: 2rem;
+	}
+
+	.calc-btn {
+		height: 50px;
+	}
+}
+
+@media print {
+	.navbar,
+	.no-print,
+	.toast-container,
+	.modal,
+	.modal-backdrop {
+		display: none !important;
+	}
+
+	body {
+		background: #fff !important;
+		color: #000 !important;
+	}
+
+	.card {
+		border: 1px solid #ccc !important;
+	}
+
+	.table {
+		--bs-table-bg: #fff;
+		--bs-table-color: #000;
+	}
+}

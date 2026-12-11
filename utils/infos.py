@@ -40,6 +40,14 @@ def Created(msg="Criado com sucesso"):
         "status": "Created",
     }), 201
 
+# Info para conflito de estado (ex: dia ja finalizado)
+def Conflict(msg="Conflito de estado"):
+    return jsonify({
+        "ok": False,
+        "msg": msg,
+        "status": "Conflict",
+    }), 409
+
 # Info para redirecionamento
 def Redirect(msg="Está página foi redirecionda"):
     return jsonify({

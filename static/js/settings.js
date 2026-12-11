@@ -1,0 +1,109 @@
+(() => {
+	'use strict';
+
+	const state = {
+		tolerance: null,
+		defaults: null,
+		units: ['KG', 'UN'],
+	};
+
+	const cards = document.getElementById('settings-cards');
+	const saveButton = document.getElementById('save-settings');
+
+	document.addEventListener('DOMContentLoaded', () => {
+		saveButton.addEventListener('click', save);
+		load();
+	});
+
+	async function load() {
+		const result = await App.api('/settings');
+		if (!result.ok) {
+			cards.innerHTML = `<div class="col-12"><div class="alert alert-danger">${App.escapeHtml(result.message)}</div></div>`;
+			return;
+		}
+		state.tolerance = result.data.tolerance;
+		state.defaults = result.data.defaults;
+		state.units = result.data.units || ['KG', 'UN'];
+		render();
+	}
+
+	function render() {
+		cards.innerHTML = state.units.map((unit) => {
+			const limits = state.tolerance[unit] || {};
+			const defaults = (state.defaults && state.defaults[unit]) || {};
+			const description = unit === 'KG'
+				? 'Produtos medidos em quilogramas.'
+				: 'Produtos medidos em unidades.';
+			const unitStep = unit === 'KG' ? '0.001' : '1';
+
+			return `
+				<div class="col-lg-6">
+					<div class="card h-100 shadow-sm">
+						<div class="card-header bg-body">
+							<span class="badge unit-badge me-2">${unit}</span>
+							<span class="small text-secondary">${description}</span>
+						</div>
+						<div class="card-body">
+							<div class="row g-3">
+								<div class="col-sm-6">
+									<label class="form-label small" for="waste-${unit}">Desperdicio excessivo acima de (%)</label>
+									<input id="waste-${unit}" class="form-control" type="number" min="0" max="1000" step="0.1" value="${App.inputValue(limits.waste_pct)}">
+									<div class="form-text">Padrao: ${App.fmtPct(defaults.waste_pct)}</div>
+								</div>
+								<div class="col-sm-6">
+									<label class="form-label small" for="surplus-${unit}">Sobra excessiva acima de (%)</label>
+									<input id="surplus-${unit}" class="form-control" type="number" min="0" max="1000" step="0.1" value="${App.inputValue(limits.surplus_pct)}">
+									<div class="form-text">Padrao: ${App.fmtPct(defaults.surplus_pct)}</div>
+								</div>
+								<div class="col-sm-6">
+									<label class="form-label small" for="min-${unit}">Diferenca minima (${unit})</label>
+									<input id="min-${unit}" class="form-control" type="number" min="0" step="${unitStep}" value="${App.inputValue(limits.min_diff)}">
+									<div class="form-text">Variacoes ate este valor nao geram alerta.</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			`;
+		}).join('');
+	}
+
+	async function save() {
+		const tolerance = {};
+		for (const unit of state.units) {
+			const waste = Number(document.getElementById(`waste-${unit}`).value);
+			const surplus = Number(document.getElementById(`surplus-${unit}`).value);
+			const minDiff = Number(document.getElementById(`min-${unit}`).value);
+
+			if (![waste, surplus, minDiff].every((value) => Number.isFinite(value) && value >= 0)) {
+				App.toast(`Preencha valores validos para ${unit}.`, 'warning');
+				return;
+			}
+			tolerance[unit] = {
+				waste_pct: waste,
+				surplus_pct: surplus,
+				min_diff: minDiff,
+			};
+		}
+
+		saveButton.disabled = true;
+		saveButton.querySelector('.spinner-border').classList.remove('d-none');
+
+		const result = await App.api('/settings', {
+			method: 'POST',
+			body: { tolerance },
+		});
+
+		saveButton.disabled = false;
+		saveButton.querySelector('.spinner-border').classList.add('d-none');
+
+		if (!result.ok) {
+			App.toast(result.message || 'Nao foi possivel salvar as configuracoes.', 'danger');
+			return;
+		}
+
+		state.tolerance = result.data.tolerance;
+		App.toast('Configuracoes de tolerancia salvas.', 'success');
+		render();
+	}
+})();

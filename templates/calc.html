@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}Calculadora{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+	<div>
+		<h4 class="mb-1">Calculadora</h4>
+		<div class="small text-secondary">Use livremente ou vincule a um produto do dia para aplicar o resultado na contagem.</div>
+	</div>
+	<a href="/" class="btn btn-outline-secondary btn-sm">
+		<i class="bi bi-arrow-left me-1"></i>Voltar a contagem
+	</a>
+</div>
+
+<div class="row g-3">
+	<div class="col-lg-5">
+		<div class="card shadow-sm h-100">
+			<div class="card-header bg-body">
+				<i class="bi bi-link-45deg me-1"></i>Vincular a um produto <span class="text-secondary small">(opcional)</span>
+			</div>
+			<div class="card-body">
+				<label for="product-search" class="form-label small text-secondary">Buscar produto da contagem de hoje</label>
+				<div class="combobox" id="product-combobox">
+					<input
+						id="product-search"
+						class="form-control"
+						type="search"
+						placeholder="Digite para buscar (ex: Mussarela)"
+						autocomplete="off"
+						role="combobox"
+						aria-expanded="false"
+						aria-controls="product-menu"
+					>
+					<div class="combobox-menu list-group shadow d-none" id="product-menu" role="listbox"></div>
+				</div>
+
+				<div id="selected-product" class="d-none mt-3">
+					<div class="border rounded p-2 d-flex justify-content-between align-items-start gap-2">
+						<div>
+							<div class="fw-semibold" id="selected-name"></div>
+							<div class="small text-secondary" id="selected-meta"></div>
+							<div class="mt-1" id="selected-alert"></div>
+						</div>
+						<button type="button" class="btn btn-sm btn-outline-secondary" id="clear-product" title="Remover vinculo">
+							<i class="bi bi-x-lg"></i>
+						</button>
+					</div>
+				</div>
+
+				<div class="alert alert-warning py-2 small mt-3 mb-0 d-none" id="calc-closed-note">
+					<i class="bi bi-lock-fill me-1"></i>O dia ja foi finalizado. A calculadora continua funcionando, mas nao e possivel aplicar resultados.
+				</div>
+
+				<div class="form-text mt-3">
+					<i class="bi bi-info-circle me-1"></i>O produto selecionado permanece vinculado durante os calculos.
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div class="col-lg-7">
+		<div class="card shadow-sm calc-card">
+			<div class="card-body">
+				<div class="calc-display" id="calc-display">
+					<div class="calc-expression" id="calc-expression">&nbsp;</div>
+					<div class="calc-value" id="calc-value">0</div>
+				</div>
+
+				<div class="calc-grid mt-3">
+					<button type="button" class="btn btn-outline-light calc-btn" data-action="clear">C</button>
+					<button type="button" class="btn btn-outline-light calc-btn" data-action="backspace" aria-label="Apagar">
+						<i class="bi bi-backspace"></i>
+					</button>
+					<button type="button" class="btn btn-outline-info calc-btn" data-action="percent">%</button>
+					<button type="button" class="btn btn-primary calc-btn" data-op="div">&divide;</button>
+
+					<button type="button" class="btn btn-outline-light calc-btn" data-digit="7">7</button>
+					<button type="button" class="btn btn-outline-light calc-btn" data-digit="8">8</button>
+					<button type="button" class="btn btn-outline-light calc-btn" data-digit="9">9</button>
+					<button type="button" class="btn btn-primary calc-btn" data-op="mlt">&times;</button>
+
+					<button type="button" class="btn btn-outline-light calc-btn" data-digit="4">4</button>
+					<button type="button" class="btn btn-outline-light calc-btn" data-digit="5">5</button>
+					<button type="button" class="btn btn-outline-light calc-btn" data-digit="6">6</button>
+					<button type="button" class="btn btn-primary calc-btn" data-op="sub">&minus;</button>
+
+					<button type="button" class="btn btn-outline-light calc-btn" data-digit="1">1</button>
+					<button type="button" class="btn btn-outline-light calc-btn" data-digit="2">2</button>
+					<button type="button" class="btn btn-outline-light calc-btn" data-digit="3">3</button>
+					<button type="button" class="btn btn-primary calc-btn" data-op="sum">+</button>
+
+					<button type="button" class="btn btn-outline-light calc-btn" data-digit="0">0</button>
+					<button type="button" class="btn btn-outline-light calc-btn" data-action="dot">,</button>
+					<button type="button" class="btn btn-success calc-btn" data-action="equals">=</button>
+				</div>
+
+				<button type="button" class="btn btn-success w-100 mt-3" id="apply-product" disabled>
+					<i class="bi bi-check2-circle me-1"></i>Aplicar ao produto
+				</button>
+				<div class="small text-secondary mt-2" id="apply-hint">Selecione um produto para aplicar o resultado.</div>
+			</div>
+		</div>
+	</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/calc.js') }}"></script>
+{% endblock %}

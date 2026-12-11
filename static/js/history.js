@@ -1,0 +1,231 @@
+(() => {
+	'use strict';
+
+	const state = {
+		detail: null,
+		modal: null,
+	};
+
+	const listEl = document.getElementById('history-list');
+	const detailItems = document.getElementById('detail-items');
+	const correctionsList = document.getElementById('corrections-list');
+	const correctionForm = document.getElementById('correction-form');
+	const correctionProduct = document.getElementById('correction-product');
+	const correctionQuantity = document.getElementById('correction-quantity');
+	const correctionReason = document.getElementById('correction-reason');
+
+	document.addEventListener('DOMContentLoaded', () => {
+		state.modal = new bootstrap.Modal(document.getElementById('detailModal'));
+		document.getElementById('toggle-correction').addEventListener('click', () => {
+			correctionForm.classList.toggle('d-none');
+		});
+		document.getElementById('cancel-correction').addEventListener('click', () => {
+			correctionForm.classList.add('d-none');
+			correctionForm.reset();
+		});
+		correctionForm.addEventListener('submit', submitCorrection);
+		loadList();
+	});
+
+	async function loadList() {
+		const result = await App.api('/history');
+		if (!result.ok) {
+			listEl.innerHTML = `<div class="col-12"><div class="alert alert-danger">${App.escapeHtml(result.message)}</div></div>`;
+			return;
+		}
+		const closings = result.data || [];
+		if (closings.length === 0) {
+			listEl.innerHTML = `
+				<div class="col-12">
+					<div class="card"><div class="empty-state">
+						<i class="bi bi-clock-history"></i>
+						Nenhum fechamento registrado ainda.
+						<div class="mt-2 small">Finalize a contagem do dia para criar o primeiro historico.</div>
+						<a class="btn btn-primary btn-sm mt-3" href="/">Ir para a contagem</a>
+					</div></div>
+				</div>`;
+			return;
+		}
+
+		listEl.innerHTML = closings.map((closing) => cardHtml(closing)).join('');
+		listEl.querySelectorAll('[data-detail]').forEach((button) => {
+			button.addEventListener('click', () => openDetail(Number(button.dataset.detail)));
+		});
+	}
+
+	function cardHtml(closing) {
+		const hasAlerts = closing.waste_count > 0 || closing.surplus_count > 0;
+		return `
+			<div class="col-md-6 col-xl-4">
+				<div class="card h-100 shadow-sm history-card">
+					<div class="card-body">
+						<div class="d-flex justify-content-between align-items-start gap-2">
+							<div>
+								<div class="fs-5 fw-bold">${App.formatShortDate(closing.count_date)}</div>
+								<div class="small text-secondary text-capitalize">${App.formatLongDate(closing.count_date)}</div>
+							</div>
+							<span class="badge badge-soft-success"><i class="bi bi-lock-fill me-1"></i>Fechado</span>
+						</div>
+						<div class="d-flex flex-wrap gap-2 mt-3">
+							<span class="badge badge-soft-secondary">${closing.products_count} produto(s)</span>
+							${closing.waste_count > 0 ? `<span class="badge badge-soft-danger"><i class="bi bi-exclamation-octagon-fill me-1"></i>${closing.waste_count} desperdicio(s)</span>` : ''}
+							${closing.surplus_count > 0 ? `<span class="badge badge-soft-warning"><i class="bi bi-arrow-up-circle-fill me-1"></i>${closing.surplus_count} sobra(s)</span>` : ''}
+							${hasAlerts ? '' : '<span class="badge badge-soft-success"><i class="bi bi-check-circle-fill me-1"></i>Sem alertas</span>'}
+						</div>
+						<div class="small text-secondary mt-3">
+							<i class="bi bi-clock me-1"></i>Finalizado em ${App.formatDateTime(closing.closed_at)}
+						</div>
+					</div>
+					<div class="card-footer bg-body d-flex gap-2">
+						<button class="btn btn-sm btn-primary" type="button" data-detail="${closing.id}">
+							<i class="bi bi-eye me-1"></i>Detalhes
+						</button>
+						<a class="btn btn-sm btn-outline-secondary" href="/relatorios?closing=${closing.id}">
+							<i class="bi bi-file-earmark-text me-1"></i>Relatorio
+						</a>
+					</div>
+				</div>
+			</div>
+		`;
+	}
+
+	async function openDetail(id) {
+		state.modal.show();
+		document.getElementById('detail-title').textContent = 'Carregando...';
+		document.getElementById('detail-subtitle').textContent = '';
+		document.getElementById('detail-badges').innerHTML = '';
+		detailItems.innerHTML = '<tr><td colspan="6" class="text-center py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr>';
+		correctionsList.innerHTML = '';
+		correctionForm.classList.add('d-none');
+
+		const result = await App.api(`/history/${id}`);
+		if (!result.ok) {
+			App.toast(result.message || 'Falha ao carregar o fechamento.', 'danger');
+			state.modal.hide();
+			return;
+		}
+
+		state.detail = result.data;
+		renderDetail();
+	}
+
+	function renderDetail() {
+		const closing = state.detail;
+		document.getElementById('detail-title').textContent = App.formatShortDate(closing.count_date);
+		document.getElementById('detail-subtitle').textContent =
+			`Finalizado em ${App.formatDateTime(closing.closed_at)} \u00b7 ${closing.products_count} produto(s)`;
+
+		document.getElementById('detail-badges').innerHTML = `
+			${closing.waste_count > 0 ? `<span class="badge badge-soft-danger"><i class="bi bi-exclamation-octagon-fill me-1"></i>${closing.waste_count} desperdicio(s)</span>` : ''}
+			${closing.surplus_count > 0 ? `<span class="badge badge-soft-warning"><i class="bi bi-arrow-up-circle-fill me-1"></i>${closing.surplus_count} sobra(s)</span>` : ''}
+		`;
+
+		document.getElementById('detail-report-link').href = `/relatorios?closing=${closing.id}`;
+
+		detailItems.innerHTML = (closing.items || []).map((item) => itemHtml(item)).join('');
+		renderCorrections();
+		fillCorrectionProducts();
+	}
+
+	function itemHtml(item) {
+		const diff = item.difference;
+		let diffHtml = '<span class="text-secondary">\u2014</span>';
+		if (diff !== null && diff !== undefined) {
+			const sign = diff > 0 ? '+' : diff < 0 ? '\u2212' : '';
+			const cls = diff < 0 ? 'text-danger' : diff > 0 ? 'text-warning' : 'text-secondary';
+			diffHtml = `
+				<span class="${cls} num fw-semibold">${sign}${App.fmtQty(Math.abs(diff))} ${item.unit}</span>
+				<div class="small text-secondary">${sign}${App.fmtPct(item.difference_pct)}</div>
+			`;
+		}
+
+		return `
+			<tr>
+				<td class="fw-semibold">${App.escapeHtml(item.product_name)}</td>
+				<td class="text-center"><span class="badge unit-badge">${item.unit}</span></td>
+				<td class="text-end num text-secondary">${App.fmtQty(item.od_quantity)}</td>
+				<td class="text-end num fw-semibold">${App.fmtQty(item.quantity)}</td>
+				<td class="text-end">${diffHtml}</td>
+				<td class="text-end">${App.variationBadge({ status: item.classification, pct: item.difference_pct })}</td>
+			</tr>
+		`;
+	}
+
+	function renderCorrections() {
+		const corrections = state.detail.corrections || [];
+		if (corrections.length === 0) {
+			correctionsList.innerHTML = '<div class="small text-secondary">Nenhuma correcao registrada.</div>';
+			return;
+		}
+		correctionsList.innerHTML = corrections.map((correction) => `
+			<div class="correction-item bg-body-tertiary rounded p-2">
+				<div class="d-flex justify-content-between flex-wrap gap-1">
+					<span class="fw-semibold">${App.escapeHtml(correction.product_name)}</span>
+					<span class="small text-secondary">${App.formatDateTime(correction.created_at)}</span>
+				</div>
+				<div class="small">
+					Quantidade corrigida: <span class="fw-semibold">${App.fmtQty(correction.quantity)}</span>
+					${correction.reason ? `&middot; <span class="text-secondary">${App.escapeHtml(correction.reason)}</span>` : ''}
+				</div>
+			</div>
+		`).join('');
+	}
+
+	function fillCorrectionProducts() {
+		correctionProduct.innerHTML = (state.detail.items || []).map((item) => `
+			<option value="${item.product_id}">${App.escapeHtml(item.product_name)} (${item.unit})</option>
+		`).join('');
+		correctionQuantity.value = '';
+		correctionReason.value = '';
+	}
+
+	async function submitCorrection(event) {
+		event.preventDefault();
+		if (!state.detail) {
+			return;
+		}
+		const button = correctionForm.querySelector('button[type="submit"]');
+		const spinner = button.querySelector('.spinner-border');
+		const productId = Number(correctionProduct.value);
+		const quantity = Number(correctionQuantity.value);
+
+		if (!Number.isFinite(quantity) || quantity < 0) {
+			App.toast('Informe uma quantidade valida para a correcao.', 'warning');
+			return;
+		}
+
+		button.disabled = true;
+		spinner.classList.remove('d-none');
+
+		const result = await App.api(`/history/${state.detail.id}/corrections`, {
+			method: 'POST',
+			body: {
+				product_id: productId,
+				quantity,
+				reason: correctionReason.value.trim(),
+			},
+		});
+
+		button.disabled = false;
+		spinner.classList.add('d-none');
+
+		if (!result.ok) {
+			App.toast(result.message || 'Nao foi possivel registrar a correcao.', 'danger');
+			return;
+		}
+
+		App.toast('Correcao registrada como novo evento.', 'success');
+		correctionForm.classList.add('d-none');
+		await refreshDetail();
+	}
+
+	async function refreshDetail() {
+		const result = await App.api(`/history/${state.detail.id}`);
+		if (!result.ok) {
+			return;
+		}
+		state.detail = result.data;
+		renderDetail();
+		loadList();
+	}
+})();

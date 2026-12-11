@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+
+{% block title %}Historico{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+	<div>
+		<h4 class="mb-1">Historico de contagens</h4>
+		<div class="small text-secondary">Fechamentos imutaveis. Consulte os dados registrados de cada dia.</div>
+	</div>
+	<a href="/relatorios" class="btn btn-outline-secondary btn-sm">
+		<i class="bi bi-file-earmark-text me-1"></i>Relatorios
+	</a>
+</div>
+
+<div class="row g-3" id="history-list">
+	<div class="col-12">
+		<div class="empty-state">
+			<span class="spinner-border spinner-border-sm me-2"></span>Carregando fechamentos...
+		</div>
+	</div>
+</div>
+
+<div class="modal fade" id="detailModal" tabindex="-1" aria-labelledby="detail-title" aria-hidden="true">
+	<div class="modal-dialog modal-xl modal-dialog-scrollable">
+		<div class="modal-content">
+			<div class="modal-header">
+				<div>
+					<h5 class="modal-title" id="detail-title">Fechamento</h5>
+					<div class="small text-secondary" id="detail-subtitle"></div>
+				</div>
+				<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+			</div>
+			<div class="modal-body">
+				<div class="d-flex flex-wrap gap-2 mb-3" id="detail-badges"></div>
+
+				<div class="alert alert-secondary py-2 small">
+					<i class="bi bi-lock-fill me-1"></i>
+					Este historico e imutavel. Correcoes ficam registradas como novos eventos, sem alterar o fechamento original.
+				</div>
+
+				<div class="table-responsive">
+					<table class="table table-sm align-middle">
+						<thead class="table-dark">
+							<tr>
+								<th scope="col">Produto</th>
+								<th scope="col" class="text-center">Un.</th>
+								<th scope="col" class="text-end">Qtd anterior (OLD)</th>
+								<th scope="col" class="text-end">Qtd atual</th>
+								<th scope="col" class="text-end">Diferenca</th>
+								<th scope="col" class="text-end">Alerta</th>
+							</tr>
+						</thead>
+						<tbody id="detail-items"></tbody>
+					</table>
+				</div>
+
+				<div class="card mt-3">
+					<div class="card-header bg-body d-flex justify-content-between align-items-center">
+						<span><i class="bi bi-journal-plus me-1"></i>Eventos de correcao</span>
+						<button class="btn btn-sm btn-outline-info" type="button" id="toggle-correction">
+							<i class="bi bi-plus-lg me-1"></i>Registrar correcao
+						</button>
+					</div>
+					<div class="card-body">
+						<div id="corrections-list" class="vstack gap-2">
+							<div class="small text-secondary">Nenhuma correcao registrada.</div>
+						</div>
+
+						<form id="correction-form" class="mt-3 d-none">
+							<div class="row g-2">
+								<div class="col-md-4">
+									<label for="correction-product" class="form-label small">Produto</label>
+									<select id="correction-product" class="form-select form-select-sm" required></select>
+								</div>
+								<div class="col-md-3">
+									<label for="correction-quantity" class="form-label small">Quantidade corrigida</label>
+									<input id="correction-quantity" type="number" min="0" step="0.001" class="form-control form-control-sm" required>
+								</div>
+								<div class="col-md-5">
+									<label for="correction-reason" class="form-label small">Motivo</label>
+									<input id="correction-reason" type="text" maxlength="300" class="form-control form-control-sm" placeholder="Opcional">
+								</div>
+							</div>
+							<div class="d-flex gap-2 mt-2">
+								<button class="btn btn-sm btn-info" type="submit">
+									<span class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
+									Registrar evento
+								</button>
+								<button class="btn btn-sm btn-outline-secondary" type="button" id="cancel-correction">Cancelar</button>
+							</div>
+						</form>
+					</div>
+				</div>
+			</div>
+			<div class="modal-footer">
+				<a class="btn btn-outline-secondary" id="detail-report-link" href="/relatorios">
+					<i class="bi bi-file-earmark-text me-1"></i>Relatorio Pulse
+				</a>
+				<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+			</div>
+		</div>
+	</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/history.js') }}"></script>
+{% endblock %}
