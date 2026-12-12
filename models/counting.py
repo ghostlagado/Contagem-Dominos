@@ -60,7 +60,11 @@ class ClosingItem(db.Model):
     repeat = db.Column(db.String(10), nullable=False)
 
     od_quantity = db.Column(db.Float, nullable=True)
+
+    # Lancamentos preservados separadamente no fechamento
     quantity = db.Column(db.Float, nullable=False)
+    grams = db.Column(db.Float, nullable=True)
+    consolidated = db.Column(db.Float, nullable=True)
 
     difference = db.Column(db.Float, nullable=True)
     difference_pct = db.Column(db.Float, nullable=True)

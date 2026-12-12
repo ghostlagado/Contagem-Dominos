@@ -11,6 +11,7 @@ from utils.counting import (
     get_tolerance,
     is_due,
     is_sunday,
+    parse_grams,
     parse_quantity,
     serialize_product,
 )
@@ -65,11 +66,21 @@ def update_item(product_id):
         return BadRequest("Este produto nao faz parte da contagem de hoje.")
 
     data = payload()
-    quantity, error = parse_quantity(data.get("quantity"), allow_empty=True)
-    if error:
-        return BadRequest(error)
+    if "quantity" not in data and "grams" not in data:
+        return BadRequest("Informe a quantidade ou a gramagem.")
 
-    product.quantity = quantity
+    if "quantity" in data:
+        quantity, error = parse_quantity(data.get("quantity"), allow_empty=True)
+        if error:
+            return BadRequest(error)
+        product.quantity = quantity
+
+    if "grams" in data:
+        grams, error = parse_grams(data.get("grams"))
+        if error:
+            return BadRequest(error)
+        product.grams = grams
+
     db.session.commit()
 
     tolerance = get_tolerance()

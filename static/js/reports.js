@@ -87,11 +87,16 @@
 			if (diff === null || diff === undefined) {
 				diffBadge = '<span class="text-secondary small">-</span>';
 			}
+			const grams = row.grams === null || row.grams === undefined
+				? '<span class="text-secondary">\u2014</span>'
+				: App.fmtQty(row.grams);
 			return `
 				<tr>
 					<td class="fw-semibold">${App.escapeHtml(row.product)}</td>
 					<td class="text-end num">${App.fmtQty(row.od_quantity)}</td>
-					<td class="text-end num fw-semibold">${App.fmtQty(row.quantity)}</td>
+					<td class="text-end num">${App.fmtQty(row.quantity)}</td>
+					<td class="text-end num">${grams}</td>
+					<td class="text-end num fw-semibold">${App.fmtQty(row.consolidated)}</td>
 					<td class="text-center"><span class="badge unit-badge">${row.unit}</span></td>
 					<td class="text-end">${diffBadge}</td>
 				</tr>

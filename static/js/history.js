@@ -94,7 +94,7 @@
 		document.getElementById('detail-title').textContent = 'Carregando...';
 		document.getElementById('detail-subtitle').textContent = '';
 		document.getElementById('detail-badges').innerHTML = '';
-		detailItems.innerHTML = '<tr><td colspan="6" class="text-center py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr>';
+		detailItems.innerHTML = '<tr><td colspan="7" class="text-center py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr>';
 		correctionsList.innerHTML = '';
 		correctionForm.classList.add('d-none');
 
@@ -129,23 +129,29 @@
 
 	function itemHtml(item) {
 		const diff = item.difference;
-		let diffHtml = '<span class="text-secondary">\u2014</span>';
+		let aux = '';
 		if (diff !== null && diff !== undefined) {
 			const sign = diff > 0 ? '+' : diff < 0 ? '\u2212' : '';
 			const cls = diff < 0 ? 'text-danger' : diff > 0 ? 'text-warning' : 'text-secondary';
-			diffHtml = `
-				<span class="${cls} num fw-semibold">${sign}${App.fmtQty(Math.abs(diff))} ${item.unit}</span>
-				<div class="small text-secondary">${sign}${App.fmtPct(item.difference_pct)}</div>
-			`;
+			aux = `<div class="diff-aux ${cls}">${sign}${App.fmtQty(Math.abs(diff))} ${item.unit} \u00b7 ${sign}${App.fmtPct(item.difference_pct)}</div>`;
+		} else if (item.od_quantity === null) {
+			aux = '<div class="diff-aux text-secondary">1a contagem</div>';
 		}
+		const grams = item.grams === null || item.grams === undefined
+			? '<span class="text-secondary">\u2014</span>'
+			: App.fmtQty(item.grams);
 
 		return `
 			<tr>
 				<td class="fw-semibold">${App.escapeHtml(item.product_name)}</td>
 				<td class="text-center"><span class="badge unit-badge">${item.unit}</span></td>
 				<td class="text-end num text-secondary">${App.fmtQty(item.od_quantity)}</td>
-				<td class="text-end num fw-semibold">${App.fmtQty(item.quantity)}</td>
-				<td class="text-end">${diffHtml}</td>
+				<td class="text-end num">${App.fmtQty(item.quantity)}</td>
+				<td class="text-end num">${grams}</td>
+				<td class="text-end consolidated-cell">
+					<span class="total">${App.fmtQty(item.consolidated)} ${item.unit}</span>
+					${aux}
+				</td>
 				<td class="text-end">${App.variationBadge({ status: item.classification, pct: item.difference_pct })}</td>
 			</tr>
 		`;

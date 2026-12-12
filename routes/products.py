@@ -94,7 +94,7 @@ def update():
     if product is None:
         return NotFound("Produto nao encontrado.")
 
-    if "quantity" in data or "od_quantity" in data:
+    if "quantity" in data or "od_quantity" in data or "grams" in data:
         return BadRequest(
             "Quantidades sao controladas pela contagem diaria, nao pelo cadastro."
         )

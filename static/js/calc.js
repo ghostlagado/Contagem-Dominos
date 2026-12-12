@@ -6,6 +6,7 @@
 		closed: false,
 		selected: null,
 		activeIndex: -1,
+		mode: 'add',
 	};
 
 	const calc = {
@@ -37,6 +38,9 @@
 		bindKeyboard();
 		bindCombobox();
 		applyButton.addEventListener('click', applyResult);
+		document.querySelectorAll('[data-apply-mode]').forEach((button) => {
+			button.addEventListener('click', () => setMode(button.dataset.applyMode));
+		});
 		document.getElementById('clear-product').addEventListener('click', clearSelection);
 		document.addEventListener('click', (event) => {
 			if (!document.getElementById('product-combobox').contains(event.target)) {
@@ -140,6 +144,7 @@
 		displayEl.textContent = calc.display;
 		displayEl.classList.toggle('calc-error', calc.error);
 		expressionEl.innerHTML = calc.expression || '&nbsp;';
+		updateApplyState();
 	}
 
 	function startFresh(value) {
@@ -336,7 +341,7 @@
 						<span class="fw-semibold">${App.escapeHtml(item.name)}</span>
 						<span class="badge unit-badge">${item.unit}</span>
 					</div>
-					<small class="text-secondary">OLD ${App.fmtQty(item.od_quantity)} ${item.unit} &middot; Atual ${App.fmtQty(item.quantity)} ${item.unit}</small>
+					<small class="text-secondary">Anterior ${App.fmtQty(item.od_quantity)} ${item.unit} &middot; Principal ${App.fmtQty(item.quantity)} ${item.unit}</small>
 				</button>
 			`).join('');
 			menu.querySelectorAll('.combobox-item').forEach((item) => {
@@ -388,15 +393,54 @@
 		if (!state.selected) {
 			return;
 		}
-		selectedName.textContent = state.selected.name;
-		selectedMeta.innerHTML =
-			`OLD ${App.fmtQty(state.selected.od_quantity)} ${state.selected.unit} ` +
-			`&middot; Atual ${App.fmtQty(state.selected.quantity)} ${state.selected.unit}`;
-		selectedAlert.innerHTML = App.variationBadge(state.selected.variation);
+		const product = state.selected;
+		selectedName.textContent = product.name;
+		let meta =
+			`Anterior ${App.fmtQty(product.od_quantity)} ${product.unit} ` +
+			`&middot; Principal ${App.fmtQty(product.quantity)} ${product.unit}`;
+		if (product.grams !== null && product.grams !== undefined) {
+			meta += ` &middot; GR ${App.fmtQty(product.grams)} g`;
+		}
+		if (product.consolidated !== null && product.consolidated !== undefined) {
+			meta += ` &middot; Total ${App.fmtQty(product.consolidated)} ${product.unit}`;
+		}
+		selectedMeta.innerHTML = meta;
+		selectedAlert.innerHTML = App.variationBadge(product.variation);
+	}
+
+	function setMode(mode) {
+		state.mode = mode === 'subtract' ? 'subtract' : 'add';
+		document.querySelectorAll('[data-apply-mode]').forEach((button) => {
+			const active = button.dataset.applyMode === state.mode;
+			button.classList.toggle('active', active);
+			button.setAttribute('aria-pressed', active ? 'true' : 'false');
+		});
+		updateApplyState();
+	}
+
+	function baseQuantity() {
+		if (!state.selected) {
+			return 0;
+		}
+		const base = Number(state.selected.quantity);
+		return Number.isFinite(base) ? base : 0;
+	}
+
+	function computedQuantity() {
+		if (!state.selected || calc.error) {
+			return null;
+		}
+		const result = Math.round(currentNumber() * 1000) / 1000;
+		const value = state.mode === 'subtract'
+			? baseQuantity() - result
+			: baseQuantity() + result;
+		return Math.round(value * 1000) / 1000;
 	}
 
 	function updateApplyState() {
-		const canApply = Boolean(state.selected) && !state.closed && !calc.error;
+		const computed = computedQuantity();
+		const canApply = Boolean(state.selected) && !state.closed
+			&& !calc.error && computed !== null && computed >= 0;
 		applyButton.disabled = !canApply;
 
 		if (!state.selected) {
@@ -405,9 +449,20 @@
 			applyHint.innerHTML = '<i class="bi bi-lock-fill me-1"></i>Contagem finalizada: aplicacao bloqueada.';
 		} else if (calc.error) {
 			applyHint.textContent = 'Corrija o calculo antes de aplicar.';
-		} else {
+		} else if (computed !== null && computed < 0) {
 			applyHint.innerHTML =
-				`Resultado sera aplicado em <strong>${App.escapeHtml(state.selected.name)}</strong> (${state.selected.unit}).`;
+				`<i class="bi bi-exclamation-triangle me-1"></i>O resultado deixaria a quantidade negativa ` +
+				`(atual ${App.fmtQty(baseQuantity())} ${state.selected.unit}). Ajuste o calculo ou use Adicionar.`;
+		} else if (computed !== null) {
+			const result = Math.round(currentNumber() * 1000) / 1000;
+			const symbol = state.mode === 'subtract' ? '\u2212' : '+';
+			const gramsNote = state.selected.grams !== null && state.selected.grams !== undefined
+				? ' A gramagem lancada sera mantida.'
+				: '';
+			applyHint.innerHTML =
+				`${App.fmtQty(baseQuantity())} ${symbol} ${App.fmtQty(result)} = ` +
+				`<strong>${App.fmtQty(computed)} ${state.selected.unit}</strong> em ` +
+				`${App.escapeHtml(state.selected.name)}.${gramsNote}`;
 		}
 	}
 
@@ -415,45 +470,57 @@
 		if (!state.selected || state.closed) {
 			return;
 		}
-		const raw = currentNumber();
-		if (!Number.isFinite(raw) || calc.error) {
+		const computed = computedQuantity();
+		if (computed === null || !Number.isFinite(computed)) {
 			App.toast('Calcule um valor valido antes de aplicar.', 'warning');
 			return;
 		}
-		const quantity = Math.round(raw * 1000) / 1000;
+		if (computed < 0) {
+			App.toast('A quantidade nao pode ficar negativa.', 'danger');
+			return;
+		}
+
+		const previous = baseQuantity();
+		const result = Math.round(currentNumber() * 1000) / 1000;
+		const mode = state.mode;
 
 		applyButton.disabled = true;
 		const original = applyButton.innerHTML;
 		applyButton.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Aplicando...';
 
-		const result = await App.api(`/count/item/${state.selected.id}`, {
+		const response = await App.api(`/count/item/${state.selected.id}`, {
 			method: 'PATCH',
-			body: { quantity },
+			body: { quantity: computed },
 		});
 
 		applyButton.innerHTML = original;
 
-		if (!result.ok) {
-			if (result.status === 409) {
+		if (!response.ok) {
+			if (response.status === 409) {
 				state.closed = true;
 				closedNote.classList.remove('d-none');
-				App.toast(result.message, 'warning');
+				App.toast(response.message, 'warning');
 			} else {
-				App.toast(result.message || 'Nao foi possivel aplicar o resultado.', 'danger');
+				App.toast(response.message || 'Nao foi possivel aplicar o resultado.', 'danger');
 			}
 			updateApplyState();
 			return;
 		}
 
-		state.selected = result.data.product;
+		state.selected = response.data.product;
 		const index = state.products.findIndex((item) => item.id === state.selected.id);
 		if (index >= 0) {
 			state.products[index] = state.selected;
 		}
 		updateSelectedInfo();
 		updateApplyState();
+
+		const symbol = mode === 'subtract' ? '\u2212' : '+';
+		const verb = mode === 'subtract' ? 'Subtraido' : 'Adicionado';
 		App.toast(
-			`Aplicado ${App.fmtQty(quantity)} ${state.selected.unit} em ${state.selected.name}.`,
+			`${verb} ${App.fmtQty(result)} ${state.selected.unit}: ` +
+			`${App.fmtQty(previous)} ${symbol} ${App.fmtQty(result)} = ` +
+			`${App.fmtQty(computed)} ${state.selected.unit} em ${state.selected.name}.`,
 			'success'
 		);
 	}

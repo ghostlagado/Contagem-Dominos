@@ -45,8 +45,37 @@ IMMUTABLE_TRIGGERS = (
 )
 
 
+# Migracoes aditivas compativeis com bancos ja existentes
+MIGRATIONS = (
+    ("product", "grams", "ALTER TABLE product ADD COLUMN grams FLOAT"),
+    (
+        "closing_item",
+        "grams",
+        "ALTER TABLE closing_item ADD COLUMN grams FLOAT",
+    ),
+    (
+        "closing_item",
+        "consolidated",
+        "ALTER TABLE closing_item ADD COLUMN consolidated FLOAT",
+    ),
+)
+
+
 def _default_db_uri():
     return "sqlite:///" + str(BASE_DIR / "instance" / "contagem.db")
+
+
+def _migrate_schema():
+    with db.engine.begin() as connection:
+        for table, column, statement in MIGRATIONS:
+            existing = {
+                row[1]
+                for row in connection.exec_driver_sql(
+                    f"PRAGMA table_info({table})"
+                )
+            }
+            if existing and column not in existing:
+                connection.exec_driver_sql(statement)
 
 
 def _install_triggers():
@@ -99,6 +128,7 @@ def create_app(config=None):
 
     with app.app_context():
         db.create_all()
+        _migrate_schema()
         _install_triggers()
 
     return app

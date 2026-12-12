@@ -10,6 +10,8 @@
 		chains: new Map(),
 	};
 
+	const MAX_GRAMS = 999;
+
 	const tbody = document.getElementById('products-body');
 	const searchInput = document.getElementById('search');
 	const btnOpenClose = document.getElementById('btn-open-close');
@@ -144,10 +146,10 @@
 
 	function captureUnsaved() {
 		const values = new Map();
-		tbody.querySelectorAll('.qty-input').forEach((input) => {
-			const id = Number(input.dataset.id);
-			if (state.dirty.has(id)) {
-				values.set(id, input.value);
+		tbody.querySelectorAll('.qty-input[data-id], .grams-input[data-id]').forEach((input) => {
+			const key = `${input.dataset.id}:${input.dataset.field}`;
+			if (state.dirty.has(key)) {
+				values.set(key, input.value);
 			}
 		});
 		return values;
@@ -164,7 +166,7 @@
 			const empty = products().length === 0
 				? `<i class="bi bi-inbox"></i>Nenhum produto cadastrado. <a href="/produtos">Cadastre produtos</a> para iniciar a contagem.`
 				: '<i class="bi bi-search"></i>Nenhum produto encontrado para esta busca.';
-			tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">${empty}</div></td></tr>`;
+			tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state">${empty}</div></td></tr>`;
 			return;
 		}
 
@@ -177,86 +179,111 @@
 		const rowClass = variation.status === 'waste' || variation.status === 'surplus'
 			? App.rowClass(variation.status)
 			: '';
-		const value = unsaved.has(product.id)
-			? unsaved.get(product.id)
+		const quantityValue = unsaved.has(`${product.id}:quantity`)
+			? unsaved.get(`${product.id}:quantity`)
 			: App.inputValue(product.quantity);
+		const gramsValue = unsaved.has(`${product.id}:grams`)
+			? unsaved.get(`${product.id}:grams`)
+			: App.inputValue(product.grams);
 		const disabled = state.closed ? 'disabled' : '';
 		const weeklyBadge = product.repeat === 'weekly'
-			? '<span class="badge text-bg-info">Semanal</span>'
+			? '<span class="badge badge-soft-primary">Semanal</span>'
 			: '';
 
 		return `
 			<tr data-id="${product.id}" class="${rowClass}">
-				<td>
+				<td class="product-cell" data-label="Produto">
 					<div class="d-flex align-items-center gap-2 flex-wrap">
 						<span class="fw-semibold">${App.escapeHtml(product.name)}</span>
 						${weeklyBadge}
 					</div>
 				</td>
-				<td class="text-center">
+				<td class="text-center unit-cell" data-label="Un.">
 					<span class="badge unit-badge">${product.unit}</span>
 				</td>
-				<td class="text-end num text-secondary">${App.fmtQty(product.od_quantity)}</td>
-				<td>
+				<td class="text-end num text-secondary" data-label="Anterior">${App.fmtQty(product.od_quantity)}</td>
+				<td data-label="KG/UN">
 					<div class="input-group input-group-sm qty-group">
 						<input
 							type="number"
 							inputmode="decimal"
 							class="form-control qty-input"
 							data-id="${product.id}"
+							data-field="quantity"
 							min="0"
 							step="${App.stepFor(product.unit)}"
-							value="${value}"
+							value="${quantityValue}"
 							placeholder="--"
-							aria-label="Quantidade atual de ${App.escapeHtml(product.name)}"
+							aria-label="Quantidade principal de ${App.escapeHtml(product.name)}"
 							${disabled}
 						>
 						<span class="input-group-text">${product.unit}</span>
 					</div>
 				</td>
-				<td class="text-end diff-cell">${diffHtml(product)}</td>
-				<td class="text-end alert-cell">${App.variationBadge(variation)}</td>
+				<td data-label="GR">
+					<div class="input-group input-group-sm grams-group">
+						<input
+							type="number"
+							inputmode="numeric"
+							class="form-control grams-input"
+							data-id="${product.id}"
+							data-field="grams"
+							min="0"
+							max="${MAX_GRAMS}"
+							step="1"
+							value="${gramsValue}"
+							placeholder="0"
+							aria-label="Gramagem adicional de ${App.escapeHtml(product.name)}"
+							${disabled}
+						>
+						<span class="input-group-text">g</span>
+					</div>
+				</td>
+				<td class="text-end consolidated-cell" data-label="Consolidado">${consolidatedHtml(product)}</td>
+				<td class="text-end alert-cell" data-label="Alerta">${App.variationBadge(variation)}</td>
 			</tr>
 		`;
 	}
 
-	function diffHtml(product) {
-		const variation = product.variation;
-		if (variation.status === 'pending') {
+	function consolidatedHtml(product) {
+		if (product.consolidated === null || product.consolidated === undefined) {
 			return '<span class="text-secondary">\u2014</span>';
 		}
+		const variation = product.variation;
+		let aux = '';
 		if (variation.status === 'first') {
-			return '<span class="text-secondary small">Sem historico</span>';
+			aux = '<div class="diff-aux text-secondary">1a contagem</div>';
+		} else if (variation.diff !== null && variation.diff !== undefined) {
+			const diff = variation.diff;
+			const sign = diff > 0 ? '+' : diff < 0 ? '\u2212' : '';
+			const cls = diff < 0 ? 'text-danger' : diff > 0 ? 'text-warning' : 'text-secondary';
+			aux = `<div class="diff-aux ${cls}">${sign}${App.fmtQty(Math.abs(diff))} ${product.unit} \u00b7 ${sign}${App.fmtPct(variation.pct)}</div>`;
 		}
-		const diff = variation.diff;
-		const sign = diff > 0 ? '+' : diff < 0 ? '\u2212' : '';
-		const cls = diff < 0 ? 'text-danger' : diff > 0 ? 'text-warning' : 'text-secondary';
-		return `
-			<span class="${cls} num fw-semibold">${sign}${App.fmtQty(Math.abs(diff))} ${product.unit}</span>
-			<div class="small text-secondary">${sign}${App.fmtPct(variation.pct)}</div>
-		`;
+		return `<span class="total">${App.fmtQty(product.consolidated)} ${product.unit}</span>${aux}`;
 	}
 
 	function bindRows() {
-		tbody.querySelectorAll('.qty-input').forEach((input) => {
+		tbody.querySelectorAll('.qty-input, .grams-input').forEach((input) => {
 			const id = Number(input.dataset.id);
+			const field = input.dataset.field;
 
 			input.addEventListener('input', () => {
 				input.classList.remove('is-invalid');
-				state.dirty.add(id);
-				const timer = state.timers.get(id);
+				state.dirty.add(`${id}:${field}`);
+				const key = `${id}:${field}`;
+				const timer = state.timers.get(key);
 				if (timer) {
 					clearTimeout(timer);
 				}
-				state.timers.set(id, setTimeout(() => save(id), 650));
+				state.timers.set(key, setTimeout(() => save(id, field), 650));
 			});
 
-			input.addEventListener('change', () => save(id));
+			input.addEventListener('change', () => save(id, field));
 
 			input.addEventListener('keydown', (event) => {
 				if (event.key === 'Enter') {
 					event.preventDefault();
-					save(id);
+					save(id, field);
 					focusNext(input);
 				}
 			});
@@ -264,7 +291,7 @@
 	}
 
 	function focusNext(currentInput) {
-		const inputs = Array.from(tbody.querySelectorAll('.qty-input'));
+		const inputs = Array.from(tbody.querySelectorAll('.qty-input, .grams-input'));
 		const index = inputs.indexOf(currentInput);
 		const next = inputs[index + 1];
 		if (next) {
@@ -273,46 +300,58 @@
 		}
 	}
 
-	function save(id) {
-		const previous = state.chains.get(id) || Promise.resolve();
+	function save(id, field) {
+		const key = `${id}:${field}`;
+		const previous = state.chains.get(key) || Promise.resolve();
 		const next = previous
-			.then(() => doSave(id))
+			.then(() => doSave(id, field))
 			.catch(() => {});
-		state.chains.set(id, next);
+		state.chains.set(key, next);
 		return next;
 	}
 
-	async function doSave(id) {
-		const input = tbody.querySelector(`.qty-input[data-id="${id}"]`);
+	async function doSave(id, field) {
+		const selector = field === 'quantity' ? '.qty-input' : '.grams-input';
+		const input = tbody.querySelector(
+			`${selector}[data-id="${id}"]`
+		);
 		if (!input || state.closed) {
 			return;
 		}
 
 		const raw = input.value.trim();
-		let quantity = null;
+		let value = null;
 		if (raw !== '') {
-			quantity = Number(raw);
-			if (!Number.isFinite(quantity) || quantity < 0) {
+			value = Number(raw);
+			const invalid = !Number.isFinite(value) || value < 0
+				|| (field === 'grams' && value > MAX_GRAMS);
+			if (invalid) {
 				input.classList.add('is-invalid');
-				toast('Quantidade invalida. Use um numero maior ou igual a zero.', 'danger');
+				toast(
+					field === 'grams'
+						? 'Gramagem invalida. Use um valor entre 0 e 999 g.'
+						: 'Quantidade invalida. Use um numero maior ou igual a zero.',
+					'danger'
+				);
 				return;
 			}
 		}
 
-		const timer = state.timers.get(id);
+		const key = `${id}:${field}`;
+		const timer = state.timers.get(key);
 		if (timer) {
 			clearTimeout(timer);
-			state.timers.delete(id);
+			state.timers.delete(key);
 		}
-		state.dirty.delete(id);
+		state.dirty.delete(key);
 
 		const result = await App.api(`/count/item/${id}`, {
 			method: 'PATCH',
-			body: { quantity },
+			body: { [field]: value },
 		});
 
 		if (!result.ok) {
-			state.dirty.add(id);
+			state.dirty.add(key);
 			if (result.status === 409) {
 				toast(result.message, 'warning');
 				await load();
@@ -340,12 +379,24 @@
 		}
 		row.classList.toggle('row-waste', product.variation.status === 'waste');
 		row.classList.toggle('row-surplus', product.variation.status === 'surplus');
-		row.querySelector('.diff-cell').innerHTML = diffHtml(product);
+		row.querySelector('.consolidated-cell').innerHTML = consolidatedHtml(product);
 		row.querySelector('.alert-cell').innerHTML = App.variationBadge(product.variation);
 
-		const input = row.querySelector('.qty-input');
-		if (input && document.activeElement !== input) {
-			input.value = App.inputValue(product.quantity);
+		const quantityInput = row.querySelector('.qty-input');
+		if (
+			quantityInput
+			&& document.activeElement !== quantityInput
+			&& !state.dirty.has(`${product.id}:quantity`)
+		) {
+			quantityInput.value = App.inputValue(product.quantity);
+		}
+		const gramsInput = row.querySelector('.grams-input');
+		if (
+			gramsInput
+			&& document.activeElement !== gramsInput
+			&& !state.dirty.has(`${product.id}:grams`)
+		) {
+			gramsInput.value = App.inputValue(product.grams);
 		}
 	}
 
@@ -357,7 +408,7 @@
 
 		const warning = document.getElementById('close-pending-warning');
 		if (pending > 0) {
-			warning.innerHTML = `<i class="bi bi-exclamation-circle me-1"></i>${pending} produto(s) ainda sem contagem. Preencha todos antes de finalizar.`;
+			warning.innerHTML = `<i class="bi bi-exclamation-circle me-1"></i>${pending} produto(s) ainda sem quantidade principal. Preencha todos antes de finalizar.`;
 			warning.classList.remove('d-none');
 		} else {
 			warning.classList.add('d-none');

@@ -76,7 +76,12 @@
 						: '<span class="badge badge-soft-success">Diaria</span>'}
 				</td>
 				<td class="text-end num text-secondary">${App.fmtQty(product.od_quantity)}</td>
-				<td class="text-end num">${App.fmtQty(product.quantity)}</td>
+				<td class="text-end">
+					<span class="num">${App.fmtQty(product.quantity)}</span>
+					${product.grams !== null && product.grams !== undefined
+						? `<div class="small text-secondary">GR ${App.fmtQty(product.grams)} g${product.consolidated !== null && product.consolidated !== undefined ? ` \u00b7 total ${App.fmtQty(product.consolidated)}` : ''}</div>`
+						: ''}
+				</td>
 				<td class="text-end small text-secondary">${App.formatDateTime(product.updated_at)}</td>
 				<td class="text-end">
 					<div class="btn-group btn-group-sm">

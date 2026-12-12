@@ -72,7 +72,7 @@
 					<button type="button" class="btn btn-outline-light calc-btn" data-action="backspace" aria-label="Apagar">
 						<i class="bi bi-backspace"></i>
 					</button>
-					<button type="button" class="btn btn-outline-info calc-btn" data-action="percent">%</button>
+					<button type="button" class="btn btn-outline-primary calc-btn" data-action="percent">%</button>
 					<button type="button" class="btn btn-primary calc-btn" data-op="div">&divide;</button>
 
 					<button type="button" class="btn btn-outline-light calc-btn" data-digit="7">7</button>
@@ -92,10 +92,22 @@
 
 					<button type="button" class="btn btn-outline-light calc-btn" data-digit="0">0</button>
 					<button type="button" class="btn btn-outline-light calc-btn" data-action="dot">,</button>
-					<button type="button" class="btn btn-success calc-btn" data-action="equals">=</button>
+					<button type="button" class="btn btn-danger calc-btn" data-action="equals">=</button>
 				</div>
 
-				<button type="button" class="btn btn-success w-100 mt-3" id="apply-product" disabled>
+				<div class="mt-3">
+					<div class="small text-secondary mb-1">Como aplicar o resultado ao produto?</div>
+					<div class="apply-mode" role="group" aria-label="Forma de aplicacao do resultado">
+						<button type="button" class="btn btn-outline-primary active" data-apply-mode="add" aria-pressed="true">
+							<i class="bi bi-plus-lg me-1"></i>Adicionar ao atual
+						</button>
+						<button type="button" class="btn btn-outline-primary" data-apply-mode="subtract" aria-pressed="false">
+							<i class="bi bi-dash-lg me-1"></i>Subtrair do atual
+						</button>
+					</div>
+				</div>
+
+				<button type="button" class="btn btn-primary w-100 mt-3" id="apply-product" disabled>
 					<i class="bi bi-check2-circle me-1"></i>Aplicar ao produto
 				</button>
 				<div class="small text-secondary mt-2" id="apply-hint">Selecione um produto para aplicar o resultado.</div>

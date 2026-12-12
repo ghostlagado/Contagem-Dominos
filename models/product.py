@@ -20,7 +20,10 @@ class Product(db.Model):
     # Quantidade volatil do ciclo atual (contagem de hoje)
     quantity = db.Column(db.Float, nullable=True)
 
-    # Quantidade registrada no fechamento anterior (Old Day)
+    # Gramagem complementar do ciclo atual (independente da quantidade)
+    grams = db.Column(db.Float, nullable=True)
+
+    # Quantidade consolidada do fechamento anterior
     od_quantity = db.Column(db.Float, nullable=True)
 
     unit = db.Column(db.String(2), nullable=False, default="UN")

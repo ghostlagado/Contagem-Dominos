@@ -9,6 +9,7 @@ from utils.db import db
 
 UNITS = ("KG", "UN")
 REPEATS = ("daily", "weekly")
+MAX_GRAMS = 999.0
 
 WEEKDAYS = (
     "segunda-feira",
@@ -129,6 +130,29 @@ def parse_quantity(raw, allow_empty=False):
     return round(value, 3), None
 
 
+def parse_grams(raw):
+    """Gramagem complementar opcional, limitada a 0-999 g."""
+    if raw is None or str(raw).strip() == "":
+        return None, None
+    value, error = parse_float(raw)
+    if error:
+        return None, error
+    if value < 0:
+        return None, "A gramagem nao pode ser negativa"
+    if value > MAX_GRAMS:
+        return None, "A gramagem deve estar entre 0 e 999 g"
+    return round(value, 3), None
+
+
+def consolidated_quantity(quantity, grams, unit):
+    """Consolida respeitando a unidade: KG soma gramas, UN mantem unidades."""
+    if quantity is None:
+        return None
+    if unit == "KG":
+        return round(quantity + (grams or 0) / 1000, 3)
+    return round(quantity, 3)
+
+
 def classify(od_quantity, quantity, unit, tolerance=None):
     """Compara a contagem atual com a do dia anterior respeitando a unidade."""
     if quantity is None:
@@ -167,13 +191,20 @@ def iso(value):
 
 def serialize_product(product, day=None, tolerance=None):
     day = day or current_count_date()
-    variation = classify(product.od_quantity, product.quantity, product.unit, tolerance)
+    consolidated = consolidated_quantity(
+        product.quantity, product.grams, product.unit
+    )
+    variation = classify(
+        product.od_quantity, consolidated, product.unit, tolerance
+    )
     return {
         "id": product.id,
         "name": product.name,
         "unit": product.unit,
         "repeat": product.repeat,
         "quantity": product.quantity,
+        "grams": product.grams,
+        "consolidated": consolidated,
         "od_quantity": product.od_quantity,
         "updated_at": iso(product.updated_at),
         "on_system": product.on_system,
@@ -195,6 +226,10 @@ def closing_summary(closing):
 
 
 def serialize_item(item):
+    # Fechamentos antigos nao possuem gramagem/consolidado: usa a quantidade
+    consolidated = (
+        item.consolidated if item.consolidated is not None else item.quantity
+    )
     return {
         "id": item.id,
         "product_id": item.product_id,
@@ -203,6 +238,8 @@ def serialize_item(item):
         "repeat": item.repeat,
         "od_quantity": item.od_quantity,
         "quantity": item.quantity,
+        "grams": item.grams,
+        "consolidated": consolidated,
         "difference": item.difference,
         "difference_pct": item.difference_pct,
         "classification": item.classification,
@@ -269,20 +306,23 @@ def close_day(day=None, tolerance=None):
 
     tolerance = tolerance or get_tolerance()
 
-    variations = [
-        (
-            product,
-            classify(
-                product.od_quantity, product.quantity, product.unit, tolerance
-            ),
+    variations = []
+    for product in products:
+        consolidated = consolidated_quantity(
+            product.quantity, product.grams, product.unit
         )
-        for product in products
-    ]
+        variations.append((
+            product,
+            consolidated,
+            classify(
+                product.od_quantity, consolidated, product.unit, tolerance
+            ),
+        ))
     waste_count = sum(
-        1 for _, variation in variations if variation["status"] == "waste"
+        1 for _, _, variation in variations if variation["status"] == "waste"
     )
     surplus_count = sum(
-        1 for _, variation in variations if variation["status"] == "surplus"
+        1 for _, _, variation in variations if variation["status"] == "surplus"
     )
 
     try:
@@ -296,7 +336,7 @@ def close_day(day=None, tolerance=None):
         db.session.add(closing)
         db.session.flush()
 
-        for product, variation in variations:
+        for product, consolidated, variation in variations:
             db.session.add(
                 ClosingItem(
                     closing_id=closing.id,
@@ -306,16 +346,19 @@ def close_day(day=None, tolerance=None):
                     repeat=product.repeat,
                     od_quantity=product.od_quantity,
                     quantity=product.quantity,
+                    grams=product.grams,
+                    consolidated=consolidated,
                     difference=variation["diff"],
                     difference_pct=variation["pct"],
                     classification=variation["status"],
                 )
             )
 
-        # Prepara o proximo ciclo com os valores do fechamento
-        for product in products:
-            product.od_quantity = product.quantity
+        # Prepara o proximo ciclo com os valores consolidados do fechamento
+        for product, consolidated, _ in variations:
+            product.od_quantity = consolidated
             product.quantity = None
+            product.grams = None
 
         db.session.commit()
         return closing

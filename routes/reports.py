@@ -33,6 +33,12 @@ def report(closing_id):
             "product": item.product_name,
             "od_quantity": item.od_quantity,
             "quantity": item.quantity,
+            "grams": item.grams,
+            "consolidated": (
+                item.consolidated
+                if item.consolidated is not None
+                else item.quantity
+            ),
             "unit": item.unit,
             "classification": item.classification,
             "difference": item.difference,
@@ -57,15 +63,24 @@ def report_csv(closing_id):
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
     writer.writerow([
         "Produto",
-        "Quantidade anterior (OLD)",
-        "Quantidade contada (Atual)",
+        "Quantidade anterior",
+        "Quantidade principal",
+        "Gramagem (GR)",
+        "Total consolidado",
         "Unidade",
     ])
     for item in closing.items:
+        consolidated = (
+            item.consolidated
+            if item.consolidated is not None
+            else item.quantity
+        )
         writer.writerow([
             item.product_name,
             _number(item.od_quantity),
             _number(item.quantity),
+            _number(item.grams),
+            _number(consolidated),
             item.unit,
         ])
 

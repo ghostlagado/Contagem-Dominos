@@ -83,20 +83,21 @@
 		<div class="small text-secondary" id="tolerance-hint"></div>
 	</div>
 	<div class="table-responsive">
-		<table class="table table-hover align-middle mb-0" id="products-table">
+		<table class="table table-hover align-middle mb-0 count-table" id="products-table">
 			<thead class="table-dark">
 				<tr>
 					<th scope="col">Produto</th>
 					<th scope="col" class="text-center">Un.</th>
-					<th scope="col" class="text-end">Qtd anterior (OLD)</th>
-					<th scope="col" class="text-end" style="width: 190px;">Qtd atual</th>
-					<th scope="col" class="text-end">Diferenca</th>
+					<th scope="col" class="text-end">Anterior</th>
+					<th scope="col" class="text-end" style="width: 185px;">KG/UN</th>
+					<th scope="col" class="text-end" style="width: 130px;">GR</th>
+					<th scope="col" class="text-end">Consolidado</th>
 					<th scope="col" class="text-end">Alerta</th>
 				</tr>
 			</thead>
 			<tbody id="products-body">
 				<tr>
-					<td colspan="6">
+					<td colspan="7">
 						<div class="empty-state">
 							<span class="spinner-border spinner-border-sm me-2"></span>Carregando produtos...
 						</div>
@@ -106,7 +107,7 @@
 		</table>
 	</div>
 	<div class="card-footer small text-secondary" id="footer-hint">
-		Digite a quantidade e pressione <kbd>Enter</kbd> para ir ao proximo produto. As alteracoes sao salvas automaticamente.
+		Informe a quantidade principal e a gramagem (0 a 999 g) quando necessario. Pressione <kbd>Enter</kbd> para avancar; as alteracoes sao salvas automaticamente.
 	</div>
 </div>
 

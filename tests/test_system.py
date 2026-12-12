@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 import unittest
 
@@ -6,6 +7,7 @@ from sqlalchemy import text
 
 from app import create_app
 from models import Closing, ClosingItem, Correction, Product
+from utils.counting import serialize_item
 from utils.db import db
 
 MONDAY = "2026-12-14"
@@ -50,6 +52,12 @@ class SystemTestCase(unittest.TestCase):
         return self.client.patch(
             f"/count/item/{self.product_id(name)}",
             json={"quantity": quantity},
+        )
+
+    def patch_grams(self, name, grams):
+        return self.client.patch(
+            f"/count/item/{self.product_id(name)}",
+            json={"grams": grams},
         )
 
     def count_data(self):
@@ -262,6 +270,8 @@ class SystemTestCase(unittest.TestCase):
         row = next(item for item in report["rows"] if item["product"] == "Mussarela")
         self.assertEqual(row["od_quantity"], 10.0)
         self.assertEqual(row["quantity"], 8.0)
+        self.assertEqual(row["grams"], None)
+        self.assertEqual(row["consolidated"], 8.0)
         self.assertEqual(row["unit"], "KG")
 
         csv_response = self.client.get("/reports/1/csv")
@@ -269,9 +279,108 @@ class SystemTestCase(unittest.TestCase):
         self.assertIn("text/csv", csv_response.headers["Content-Type"])
         self.assertIn("pulse_2026-12-14.csv", csv_response.headers["Content-Disposition"])
         body = csv_response.get_data(as_text=True)
-        self.assertIn("Produto;Quantidade anterior (OLD);Quantidade contada (Atual);Unidade", body)
-        self.assertIn("Mussarela;10;8;KG", body)
-        self.assertIn("Caixa;25;30;UN", body)
+        self.assertIn(
+            "Produto;Quantidade anterior;Quantidade principal;"
+            "Gramagem (GR);Total consolidado;Unidade",
+            body,
+        )
+        self.assertIn("Mussarela;10;8;;8;KG", body)
+        self.assertIn("Caixa;25;30;;30;UN", body)
+
+    # ---------- gramagem ----------
+
+    def test_grams_are_consolidated_in_kg_and_preserved(self):
+        self.assertEqual(self.patch_quantity("Mussarela", 2).status_code, 200)
+        self.assertEqual(self.patch_grams("Mussarela", 350).status_code, 200)
+
+        mussarela = next(
+            item for item in self.count_data()["products"]
+            if item["name"] == "Mussarela"
+        )
+        self.assertEqual(mussarela["quantity"], 2.0)
+        self.assertEqual(mussarela["grams"], 350.0)
+        self.assertEqual(mussarela["consolidated"], 2.35)
+
+        # Atualizar a quantidade principal nao apaga a gramagem
+        self.assertEqual(self.patch_quantity("Mussarela", 2.5).status_code, 200)
+        mussarela = next(
+            item for item in self.count_data()["products"]
+            if item["name"] == "Mussarela"
+        )
+        self.assertEqual(mussarela["grams"], 350.0)
+        self.assertEqual(mussarela["consolidated"], 2.85)
+
+        self.assertEqual(self.patch_quantity("Caixa", 30).status_code, 200)
+        self.assertEqual(self.close_day().status_code, 201)
+
+        with self.app.app_context():
+            item = ClosingItem.query.filter_by(product_name="Mussarela").one()
+            self.assertEqual(item.quantity, 2.5)
+            self.assertEqual(item.grams, 350.0)
+            self.assertEqual(item.consolidated, 2.85)
+            self.assertEqual(item.difference, -7.15)
+
+            product = Product.query.filter_by(name="Mussarela").one()
+            self.assertEqual(product.od_quantity, 2.85)
+            self.assertIsNone(product.quantity)
+            self.assertIsNone(product.grams)
+
+        report = self.client.get("/reports/1").get_json()
+        row = next(item for item in report["rows"] if item["product"] == "Mussarela")
+        self.assertEqual(row["quantity"], 2.5)
+        self.assertEqual(row["grams"], 350.0)
+        self.assertEqual(row["consolidated"], 2.85)
+
+        body = self.client.get("/reports/1/csv").get_data(as_text=True)
+        self.assertIn("Mussarela;10;2,5;350;2,85;KG", body)
+
+    def test_grams_validation_and_un_keeps_units(self):
+        self.assertEqual(self.patch_grams("Mussarela", 1000).status_code, 402)
+        self.assertEqual(self.patch_grams("Mussarela", -5).status_code, 402)
+        self.assertEqual(self.patch_grams("Mussarela", "abc").status_code, 402)
+
+        self.assertEqual(self.patch_quantity("Mussarela", 8).status_code, 200)
+        self.assertEqual(self.patch_quantity("Caixa", 5).status_code, 200)
+        self.assertEqual(self.patch_grams("Caixa", 200).status_code, 200)
+
+        caixa = next(
+            item for item in self.count_data()["products"]
+            if item["name"] == "Caixa"
+        )
+        # UN: gramagem e informativa, sem conversao dimensional
+        self.assertEqual(caixa["quantity"], 5.0)
+        self.assertEqual(caixa["grams"], 200.0)
+        self.assertEqual(caixa["consolidated"], 5.0)
+
+        self.assertEqual(self.close_day().status_code, 201)
+
+        with self.app.app_context():
+            item = ClosingItem.query.filter_by(product_name="Caixa").one()
+            self.assertEqual(item.quantity, 5.0)
+            self.assertEqual(item.grams, 200.0)
+            self.assertEqual(item.consolidated, 5.0)
+            product = Product.query.filter_by(name="Caixa").one()
+            self.assertEqual(product.od_quantity, 5.0)
+            self.assertIsNone(product.grams)
+
+        body = self.client.get("/reports/1/csv").get_data(as_text=True)
+        self.assertIn("Caixa;25;5;200;5;UN", body)
+
+    def test_partial_updates_do_not_clear_the_other_field(self):
+        self.assertEqual(self.patch_quantity("Mussarela", 8).status_code, 200)
+        self.assertEqual(self.patch_grams("Mussarela", 250).status_code, 200)
+        self.assertEqual(self.patch_quantity("Mussarela", 9).status_code, 200)
+
+        product = next(
+            item for item in self.count_data()["products"]
+            if item["name"] == "Mussarela"
+        )
+        self.assertEqual(product["quantity"], 9.0)
+        self.assertEqual(product["grams"], 250.0)
+
+        cleared = self.patch_grams("Mussarela", "").get_json()["product"]
+        self.assertIsNone(cleared["grams"])
+        self.assertEqual(cleared["quantity"], 9.0)
 
     # ---------- calculadora ----------
 
@@ -388,6 +497,110 @@ class SystemTestCase(unittest.TestCase):
         for path in ["/", "/calculadora", "/historico", "/relatorios", "/produtos", "/configuracoes"]:
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200, path)
+
+
+class MigrationTestCase(unittest.TestCase):
+    """Garante que bancos existentes recebem as colunas novas sem perder dados."""
+
+    LEGACY_SCHEMA = """
+    CREATE TABLE product (
+        id INTEGER NOT NULL PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        quantity FLOAT,
+        od_quantity FLOAT,
+        unit VARCHAR(2) NOT NULL,
+        repeat VARCHAR(10) NOT NULL,
+        updated_at DATETIME NOT NULL,
+        on_system BOOLEAN NOT NULL
+    );
+    INSERT INTO product VALUES
+        (1, 'Mussarela', 8.0, 10.0, 'KG', 'daily',
+         '2026-12-13 12:00:00.000000', 0);
+
+    CREATE TABLE closing (
+        id INTEGER NOT NULL PRIMARY KEY,
+        count_date DATE NOT NULL UNIQUE,
+        closed_at DATETIME NOT NULL,
+        status VARCHAR(20) NOT NULL,
+        tolerance_json TEXT NOT NULL,
+        products_count INTEGER NOT NULL,
+        waste_count INTEGER NOT NULL,
+        surplus_count INTEGER NOT NULL
+    );
+    INSERT INTO closing VALUES
+        (1, '2026-12-13', '2026-12-13 12:00:00.000000', 'closed',
+         '{}', 1, 1, 0);
+
+    CREATE TABLE closing_item (
+        id INTEGER NOT NULL PRIMARY KEY,
+        closing_id INTEGER NOT NULL,
+        product_id INTEGER,
+        product_name VARCHAR(120) NOT NULL,
+        unit VARCHAR(2) NOT NULL,
+        repeat VARCHAR(10) NOT NULL,
+        od_quantity FLOAT,
+        quantity FLOAT NOT NULL,
+        difference FLOAT,
+        difference_pct FLOAT,
+        classification VARCHAR(10) NOT NULL,
+        FOREIGN KEY(closing_id) REFERENCES closing (id)
+    );
+    INSERT INTO closing_item VALUES
+        (1, 1, 1, 'Mussarela', 'KG', 'daily', 10.0, 8.0,
+         -2.0, 20.0, 'waste');
+    """
+
+    def test_legacy_database_is_migrated_without_data_loss(self):
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        db_path = os.path.join(tempdir.name, "legacy.db")
+
+        connection = sqlite3.connect(db_path)
+        connection.executescript(self.LEGACY_SCHEMA)
+        connection.commit()
+        connection.close()
+
+        config = {
+            "TESTING": True,
+            "SQLALCHEMY_DATABASE_URI": "sqlite:///" + db_path,
+        }
+        app = create_app(config)
+        client = app.test_client()
+
+        with app.app_context():
+            product_columns = {
+                row[1]
+                for row in db.session.execute(text("PRAGMA table_info(product)"))
+            }
+            item_columns = {
+                row[1]
+                for row in db.session.execute(
+                    text("PRAGMA table_info(closing_item)")
+                )
+            }
+            self.assertIn("grams", product_columns)
+            self.assertIn("grams", item_columns)
+            self.assertIn("consolidated", item_columns)
+
+            product = db.session.get(Product, 1)
+            self.assertEqual(product.name, "Mussarela")
+            self.assertEqual(product.od_quantity, 10.0)
+            self.assertIsNone(product.grams)
+
+            item = db.session.get(ClosingItem, 1)
+            self.assertEqual(item.quantity, 8.0)
+            self.assertIsNone(item.grams)
+            self.assertIsNone(item.consolidated)
+            legacy = serialize_item(item)
+            self.assertEqual(legacy["consolidated"], 8.0)
+            self.assertIsNone(legacy["grams"])
+
+        detail = client.get("/history/1").get_json()
+        self.assertEqual(detail["items"][0]["consolidated"], 8.0)
+        self.assertEqual(detail["items"][0]["quantity"], 8.0)
+
+        # Executar novamente nao recria nem falha (migracao idempotente)
+        create_app(config)
 
 
 if __name__ == "__main__":
