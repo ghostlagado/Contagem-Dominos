@@ -1,24 +1,50 @@
 from utils.db import db
 from datetime import datetime, timezone
 
+from sqlalchemy import CheckConstraint, Index, text
+
 
 class Closing(db.Model):
-    """Fotografia imutavel do fechamento de um dia de contagem."""
+    """Ciclo de fechamento. Um dia pode ter varios ciclos diarios."""
+
+    __table_args__ = (
+        CheckConstraint("type IN ('daily', 'weekly')", name="ck_closing_type"),
+        CheckConstraint(
+            "status IN ('open', 'closed')", name="ck_closing_status"
+        ),
+        # Um unico fechamento semanal por data operacional (aberto ou fechado)
+        Index(
+            "uq_closing_weekly",
+            "operational_date",
+            unique=True,
+            sqlite_where=text("type = 'weekly'"),
+        ),
+        # Um unico ciclo aberto por vez, evitando abertura concorrente
+        Index(
+            "uq_closing_open",
+            "status",
+            unique=True,
+            sqlite_where=text("status = 'open'"),
+        ),
+    )
 
     id = db.Column(db.Integer, primary_key=True, nullable=False)
 
-    # Identificador do ciclo: uma data so pode ser fechada uma unica vez
-    count_date = db.Column(db.Date, nullable=False, unique=True, index=True)
+    type = db.Column(db.String(10), nullable=False, default="daily")
 
-    closed_at = db.Column(
+    # Data operacional independente da data/hora de finalizacao
+    operational_date = db.Column(db.Date, nullable=False, index=True)
+
+    started_at = db.Column(
         db.DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+    finished_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
-    status = db.Column(db.String(20), nullable=False, default="closed")
+    status = db.Column(db.String(10), nullable=False, default="open")
 
-    # Snapshot dos parametros de tolerancia usados na classificacao
+    # Snapshot dos parametros de tolerancia usados no ciclo
     tolerance_json = db.Column(db.Text, nullable=False, default="{}")
 
     products_count = db.Column(db.Integer, nullable=False, default=0)

@@ -6,7 +6,7 @@ from flask import Blueprint, Response, jsonify
 from models.counting import Closing
 from utils.counting import closing_summary
 from utils.db import db
-from utils.infos import NotFound
+from utils.infos import Conflict, NotFound
 
 reports_bp = Blueprint("Relatorios", __name__)
 
@@ -22,11 +22,22 @@ def _number(value):
     return text.replace(".", ",")
 
 
-@reports_bp.get("/<int:closing_id>")
-def report(closing_id):
+def _closed_or_error(closing_id):
     closing = _get_closing(closing_id)
     if closing is None:
-        return NotFound("Fechamento nao encontrado.")
+        return None, NotFound("Fechamento nao encontrado.")
+    if closing.status != "closed":
+        return None, Conflict(
+            "O relatorio fica disponivel apos a finalizacao do fechamento."
+        )
+    return closing, None
+
+
+@reports_bp.get("/<int:closing_id>")
+def report(closing_id):
+    closing, error = _closed_or_error(closing_id)
+    if error:
+        return error
 
     rows = [
         {
@@ -55,9 +66,9 @@ def report(closing_id):
 
 @reports_bp.get("/<int:closing_id>/csv")
 def report_csv(closing_id):
-    closing = _get_closing(closing_id)
-    if closing is None:
-        return NotFound("Fechamento nao encontrado.")
+    closing, error = _closed_or_error(closing_id)
+    if error:
+        return error
 
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
@@ -84,7 +95,10 @@ def report_csv(closing_id):
             item.unit,
         ])
 
-    filename = f"pulse_{closing.count_date.isoformat()}.csv"
+    filename = (
+        f"pulse_{closing.operational_date.isoformat()}_"
+        f"{closing.type}_{closing.id}.csv"
+    )
     return Response(
         "\ufeff" + buffer.getvalue(),
         mimetype="text/csv",

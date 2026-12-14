@@ -5,15 +5,47 @@
 		tolerance: null,
 		defaults: null,
 		units: ['KG', 'UN'],
+		cutoff: '',
 	};
 
 	const cards = document.getElementById('settings-cards');
 	const saveButton = document.getElementById('save-settings');
+	const cutoffInput = document.getElementById('cutoff');
+	const themeOptions = document.getElementById('theme-options');
 
 	document.addEventListener('DOMContentLoaded', () => {
 		saveButton.addEventListener('click', save);
+		initTheme();
 		load();
 	});
+
+	/* Sincroniza os radios com o tema ativo e aplica a escolha na hora. */
+	function initTheme() {
+		const current = App.currentTheme();
+		themeOptions.querySelectorAll('input[name="theme"]').forEach((input) => {
+			input.checked = input.value === current;
+			input.addEventListener('change', () => {
+				if (!input.checked) {
+					return;
+				}
+				const value = App.applyTheme(input.value);
+				syncThemeSelection(value);
+				App.toast('Tema aplicado.', 'success', 2000);
+			});
+		});
+		syncThemeSelection(current);
+	}
+
+	function syncThemeSelection(value) {
+		themeOptions.querySelectorAll('.theme-option').forEach((option) => {
+			const selected = option.dataset.themeValue === value;
+			option.classList.toggle('is-selected', selected);
+			const input = option.querySelector('input');
+			if (input) {
+				input.checked = selected;
+			}
+		});
+	}
 
 	async function load() {
 		const result = await App.api('/settings');
@@ -24,6 +56,8 @@
 		state.tolerance = result.data.tolerance;
 		state.defaults = result.data.defaults;
 		state.units = result.data.units || ['KG', 'UN'];
+		state.cutoff = result.data.cutoff || '';
+		cutoffInput.value = state.cutoff;
 		render();
 	}
 
@@ -91,7 +125,7 @@
 
 		const result = await App.api('/settings', {
 			method: 'POST',
-			body: { tolerance },
+			body: { tolerance, cutoff: cutoffInput.value.trim() },
 		});
 
 		saveButton.disabled = false;
@@ -103,7 +137,9 @@
 		}
 
 		state.tolerance = result.data.tolerance;
-		App.toast('Configuracoes de tolerancia salvas.', 'success');
+		state.cutoff = result.data.cutoff || '';
+		cutoffInput.value = state.cutoff;
+		App.toast('Configuracoes salvas.', 'success');
 		render();
 	}
 })();

@@ -1,6 +1,15 @@
 from flask import Blueprint, jsonify
 
-from utils.counting import DEFAULT_TOLERANCE, UNITS, get_tolerance, save_tolerance
+from utils.counting import (
+    CUTOFF_KEY,
+    DEFAULT_TOLERANCE,
+    UNITS,
+    get_cutoff,
+    get_tolerance,
+    parse_cutoff,
+    save_tolerance,
+    set_setting,
+)
 from utils.db import db
 from utils.http import payload
 from utils.infos import BadRequest
@@ -10,19 +19,36 @@ settings_bp = Blueprint("Configuracoes", __name__)
 FIELDS = ("waste_pct", "surplus_pct", "min_diff")
 
 
+def _cutoff_text():
+    cutoff = get_cutoff()
+    return cutoff.strftime("%H:%M") if cutoff else ""
+
+
 @settings_bp.get("")
 def get():
     return jsonify({
         "tolerance": get_tolerance(),
         "defaults": DEFAULT_TOLERANCE,
         "units": list(UNITS),
+        "cutoff": _cutoff_text(),
     }), 200
 
 
 @settings_bp.post("")
 def update():
     data = payload()
+    if not isinstance(data, dict):
+        return BadRequest("Formato de configuracao invalido.")
+
+    if "cutoff" in data:
+        cutoff, error = parse_cutoff(data.get("cutoff"))
+        if error:
+            return BadRequest(error)
+        set_setting(CUTOFF_KEY, cutoff.strftime("%H:%M") if cutoff else "")
+
     raw = data.get("tolerance") if "tolerance" in data else data
+    if raw is None:
+        raw = {}
     if not isinstance(raw, dict):
         return BadRequest("Formato de tolerancia invalido.")
 
@@ -54,4 +80,5 @@ def update():
         "msg": "Configuracoes salvas com sucesso",
         "status": "Success",
         "tolerance": current,
+        "cutoff": _cutoff_text(),
     }), 200

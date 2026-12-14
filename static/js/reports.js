@@ -21,8 +21,18 @@
 			}
 		});
 		printButton.addEventListener('click', () => window.print());
+		App.live.onScopes(['history', 'reports'], refresh);
 		loadClosings();
 	});
+
+	async function refresh() {
+		if (!state.currentId) {
+			loadClosings();
+			return;
+		}
+		const selectedId = state.currentId;
+		await loadClosings(selectedId);
+	}
 
 	function setEmpty(message, withSpinner = false) {
 		reportCard.classList.add('d-none');
@@ -30,7 +40,7 @@
 		emptyBox.innerHTML = `<div class="empty-state">${withSpinner ? '<span class="spinner-border spinner-border-sm me-2"></span>' : '<i class="bi bi-file-earmark-x"></i>'}${message}</div>`;
 	}
 
-	async function loadClosings() {
+	async function loadClosings(preferredId = null) {
 		const result = await App.api('/history');
 		if (!result.ok) {
 			setEmpty(App.escapeHtml(result.message || 'Falha ao carregar os fechamentos.'));
@@ -39,6 +49,7 @@
 
 		state.closings = result.data || [];
 		if (state.closings.length === 0) {
+			state.currentId = null;
 			select.innerHTML = '<option value="">Nenhum fechamento</option>';
 			exportLink.classList.add('disabled');
 			exportLink.setAttribute('aria-disabled', 'true');
@@ -49,13 +60,15 @@
 
 		select.innerHTML = state.closings.map((closing) => `
 			<option value="${closing.id}">
-				${App.formatShortDate(closing.count_date)} - ${closing.products_count} produto(s)
+				${App.formatShortDate(closing.operational_date)} \u00b7 ${App.cycleTypeLabel(closing.type)} #${closing.id} \u00b7 ${closing.products_count} produto(s)
 			</option>
 		`).join('');
 
 		const params = new URLSearchParams(window.location.search);
 		const requested = Number(params.get('closing'));
-		const initial = state.closings.find((closing) => closing.id === requested) || state.closings[0];
+		const initial = state.closings.find((closing) =>
+			closing.id === (preferredId || requested)
+		) || state.closings[0];
 		select.value = String(initial.id);
 		loadReport(initial.id);
 	}
@@ -76,10 +89,10 @@
 
 		const { closing, rows: reportRows } = result.data;
 		document.getElementById('report-date').textContent =
-			`${App.formatShortDate(closing.count_date)} \u00b7 Fechado`;
+			`${App.formatShortDate(closing.operational_date)} \u00b7 Contagem ${App.cycleTypeLabel(closing.type).toLowerCase()} #${closing.id}`;
 		document.getElementById('report-meta').textContent =
-			`Finalizado em ${App.formatDateTime(closing.closed_at)} \u00b7 ${closing.products_count} produto(s) \u00b7 ` +
-			`${closing.waste_count} desperdicio(s), ${closing.surplus_count} sobra(s)`;
+			`Aberto em ${App.formatDateTime(closing.started_at)} \u00b7 Finalizado em ${App.formatDateTime(closing.finished_at)} \u00b7 ` +
+			`${closing.products_count} produto(s) \u00b7 ${closing.waste_count} desperdicio(s), ${closing.surplus_count} sobra(s)`;
 
 		rows.innerHTML = reportRows.map((row) => {
 			const diff = row.difference;

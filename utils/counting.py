@@ -1,15 +1,20 @@
 """Regras de contagem compartilhadas entre as rotas e as validacoes."""
 
 import json
-import math
 import os
-from datetime import date, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+from sqlalchemy import update
 
 from utils.db import db
 
 UNITS = ("KG", "UN")
 REPEATS = ("daily", "weekly")
-MAX_GRAMS = 999.0
+CYCLE_TYPES = ("daily", "weekly")
+
+THOUSANDTH = Decimal("0.001")
+TENTH = Decimal("0.1")
 
 WEEKDAYS = (
     "segunda-feira",
@@ -26,6 +31,8 @@ DEFAULT_TOLERANCE = {
     "UN": {"waste_pct": 20.0, "surplus_pct": 10.0, "min_diff": 1.0},
 }
 
+CUTOFF_KEY = "cycle.cutoff"
+
 
 class ClosingError(Exception):
     """Erro de dominio do fechamento diario."""
@@ -36,15 +43,55 @@ class ClosingError(Exception):
         self.status = status
 
 
+def parse_cutoff(raw):
+    """Converte HH:MM em time. Vazio significa sem virada operacional."""
+    text = str(raw or "").strip()
+    if not text:
+        return None, None
+    parts = text.split(":")
+    if len(parts) != 2:
+        return None, "Horario de virada invalido. Use HH:MM."
+    try:
+        hour, minute = int(parts[0]), int(parts[1])
+    except ValueError:
+        return None, "Horario de virada invalido. Use HH:MM."
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None, "Horario de virada invalido. Use HH:MM."
+    return time(hour, minute), None
+
+
+def get_cutoff():
+    from models.setting import Setting
+
+    item = db.session.get(Setting, CUTOFF_KEY)
+    if item is None:
+        return None
+    cutoff, _ = parse_cutoff(item.value)
+    return cutoff
+
+
+def operational_date_for(now, cutoff):
+    """Data operacional conforme horario de virada configurado."""
+    if cutoff is None:
+        return now.date()
+    if now.time() < cutoff:
+        return (now - timedelta(days=1)).date()
+    return now.date()
+
+
 def current_count_date():
-    """Data do ciclo de contagem. COUNT_DATE permite simular o dia em testes."""
+    """Data operacional atual. COUNT_DATE permite simular o dia em testes."""
     raw = os.getenv("COUNT_DATE", "").strip()
     if raw:
         try:
             return date.fromisoformat(raw)
         except ValueError:
             pass
-    return date.today()
+    try:
+        cutoff = get_cutoff()
+    except RuntimeError:
+        cutoff = None
+    return operational_date_for(datetime.now(), cutoff)
 
 
 def is_sunday(day):
@@ -59,11 +106,49 @@ def is_due(repeat, day):
 
 
 def due_products(day=None):
+    """Produtos diarios elegiveis para um ciclo diario."""
     from models.product import Product
 
     day = day or current_count_date()
     products = Product.query.order_by(Product.name.asc()).all()
     return [product for product in products if is_due(product.repeat, day)]
+
+
+def products_for_cycle(cycle):
+    """Produtos elegiveis: diario inclui only daily; semanal inclui semanais."""
+    from models.product import Product
+
+    products = Product.query.order_by(Product.name.asc()).all()
+    if cycle.type == "daily":
+        return [product for product in products if product.repeat == "daily"]
+    return [
+        product
+        for product in products
+        if is_due(product.repeat, cycle.operational_date)
+    ]
+
+
+def current_cycle():
+    from models.counting import Closing
+
+    return Closing.query.filter_by(status="open").first()
+
+
+def weekly_exists(day):
+    from models.counting import Closing
+
+    return (
+        Closing.query.filter_by(type="weekly", operational_date=day).first()
+        is not None
+    )
+
+
+def weekly_available(day):
+    return is_sunday(day) and not weekly_exists(day)
+
+
+def next_cycle_type(day):
+    return "weekly" if weekly_available(day) else "daily"
 
 
 def get_tolerance():
@@ -109,10 +194,23 @@ def parse_float(raw):
     if not text:
         return None, "Informe um valor"
     try:
-        value = float(text)
-    except ValueError:
+        value = Decimal(text)
+    except InvalidOperation:
         return None, "Valor numerico invalido"
-    if not math.isfinite(value):
+    if not value.is_finite():
+        return None, "Valor numerico invalido"
+    return float(value), None
+
+
+def _parse_decimal(raw, label):
+    if raw is None or str(raw).strip() == "":
+        return None, f"Informe {label}"
+    text = str(raw).strip().replace(",", ".")
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        return None, "Valor numerico invalido"
+    if not value.is_finite():
         return None, "Valor numerico invalido"
     return value, None
 
@@ -122,35 +220,35 @@ def parse_quantity(raw, allow_empty=False):
         if allow_empty:
             return None, None
         return None, "Informe a quantidade"
-    value, error = parse_float(raw)
+    value, error = _parse_decimal(raw, "a quantidade")
     if error:
         return None, error
     if value < 0:
         return None, "A quantidade nao pode ser negativa"
-    return round(value, 3), None
+    rounded = value.quantize(THOUSANDTH, rounding=ROUND_HALF_UP)
+    return float(rounded), None
 
 
 def parse_grams(raw):
-    """Gramagem complementar opcional, limitada a 0-999 g."""
+    """Gramagem livre: qualquer valor positivo, inteiro ou decimal."""
     if raw is None or str(raw).strip() == "":
         return None, None
-    value, error = parse_float(raw)
+    value, error = _parse_decimal(raw, "a gramagem")
     if error:
         return None, error
     if value < 0:
         return None, "A gramagem nao pode ser negativa"
-    if value > MAX_GRAMS:
-        return None, "A gramagem deve estar entre 0 e 999 g"
-    return round(value, 3), None
+    return float(value), None
 
 
 def consolidated_quantity(quantity, grams, unit):
     """Consolida respeitando a unidade: KG soma gramas, UN mantem unidades."""
     if quantity is None:
         return None
+    total = Decimal(str(quantity))
     if unit == "KG":
-        return round(quantity + (grams or 0) / 1000, 3)
-    return round(quantity, 3)
+        total += Decimal(str(grams or 0)) / Decimal(1000)
+    return float(total.quantize(THOUSANDTH, rounding=ROUND_HALF_UP))
 
 
 def classify(od_quantity, quantity, unit, tolerance=None):
@@ -163,22 +261,31 @@ def classify(od_quantity, quantity, unit, tolerance=None):
     tolerance = tolerance or get_tolerance()
     limits = tolerance.get(unit) or DEFAULT_TOLERANCE["UN"]
 
-    diff = round(quantity - od_quantity, 3)
-    if od_quantity == 0:
-        pct = 100.0 if diff else 0.0
+    previous = Decimal(str(od_quantity))
+    current = Decimal(str(quantity))
+    diff = (current - previous).quantize(THOUSANDTH, rounding=ROUND_HALF_UP)
+    if previous == 0:
+        pct = Decimal("100") if diff else Decimal("0")
     else:
-        pct = round(abs(diff) / abs(od_quantity) * 100, 1)
+        pct = (abs(diff) / abs(previous) * 100).quantize(
+            TENTH, rounding=ROUND_HALF_UP
+        )
 
-    if abs(diff) <= limits["min_diff"]:
+    min_diff = Decimal(str(limits["min_diff"]))
+    if abs(diff) <= min_diff:
         status = "normal"
-    elif diff < 0 and pct > limits["waste_pct"]:
+    elif diff < 0 and pct > Decimal(str(limits["waste_pct"])):
         status = "waste"
-    elif diff > 0 and pct > limits["surplus_pct"]:
+    elif diff > 0 and pct > Decimal(str(limits["surplus_pct"])):
         status = "surplus"
     else:
         status = "normal"
 
-    return {"status": status, "diff": diff, "pct": pct}
+    return {
+        "status": status,
+        "diff": float(diff),
+        "pct": float(pct),
+    }
 
 
 def iso(value):
@@ -213,16 +320,28 @@ def serialize_product(product, day=None, tolerance=None):
     }
 
 
-def closing_summary(closing):
-    return {
-        "id": closing.id,
-        "count_date": closing.count_date.isoformat(),
-        "closed_at": iso(closing.closed_at),
-        "status": closing.status,
-        "products_count": closing.products_count,
-        "waste_count": closing.waste_count,
-        "surplus_count": closing.surplus_count,
+def serialize_cycle(cycle, with_tolerance=True):
+    data = {
+        "id": cycle.id,
+        "type": cycle.type,
+        "operational_date": cycle.operational_date.isoformat(),
+        "started_at": iso(cycle.started_at),
+        "finished_at": iso(cycle.finished_at),
+        "status": cycle.status,
+        "products_count": cycle.products_count,
+        "waste_count": cycle.waste_count,
+        "surplus_count": cycle.surplus_count,
     }
+    if with_tolerance:
+        try:
+            data["tolerance"] = json.loads(cycle.tolerance_json or "{}")
+        except ValueError:
+            data["tolerance"] = {}
+    return data
+
+
+def closing_summary(cycle):
+    return serialize_cycle(cycle)
 
 
 def serialize_item(item):
@@ -258,88 +377,161 @@ def serialize_correction(correction):
     }
 
 
-def serialize_closing(closing, with_items=False, with_corrections=False):
-    data = closing_summary(closing)
-    try:
-        data["tolerance"] = json.loads(closing.tolerance_json or "{}")
-    except ValueError:
-        data["tolerance"] = {}
+def serialize_closing(cycle, with_items=False, with_corrections=False):
+    data = serialize_cycle(cycle)
     if with_items:
-        data["items"] = [serialize_item(item) for item in closing.items]
+        data["items"] = [serialize_item(item) for item in cycle.items]
     if with_corrections:
         data["corrections"] = [
-            serialize_correction(correction) for correction in closing.corrections
+            serialize_correction(correction)
+            for correction in cycle.corrections
         ]
     return data
 
 
-def active_closing(day=None):
+def cycle_tolerance(cycle):
+    try:
+        parsed = json.loads(cycle.tolerance_json or "{}")
+    except ValueError:
+        parsed = {}
+    return parsed if parsed else get_tolerance()
+
+
+def open_cycle(requested_type=None):
+    """Abre um novo ciclo respeitando as regras diaria/semanal."""
     from models.counting import Closing
-
-    day = day or current_count_date()
-    return Closing.query.filter_by(count_date=day).first()
-
-
-def close_day(day=None, tolerance=None):
-    """Fecha o dia em uma unica transacao SQLite (snapshot imutavel)."""
-    from models.counting import Closing, ClosingItem
     from sqlalchemy.exc import IntegrityError
 
-    day = day or current_count_date()
+    day = current_count_date()
+    requested = (requested_type or "").strip().lower() or None
+    if requested is not None and requested not in CYCLE_TYPES:
+        raise ClosingError("Tipo de fechamento invalido. Use daily ou weekly.")
 
-    if active_closing(day):
-        raise ClosingError("A contagem deste dia ja foi finalizada.", 409)
+    if current_cycle() is not None:
+        raise ClosingError("Ja existe um fechamento aberto.", 409)
 
-    products = due_products(day)
-    if not products:
-        raise ClosingError("Nao ha produtos para contabilizar neste dia.")
+    has_weekly = weekly_exists(day)
+    cycle_type = requested or (
+        "weekly" if is_sunday(day) and not has_weekly else "daily"
+    )
 
-    missing = [product.name for product in products if product.quantity is None]
-    if missing:
-        preview = ", ".join(missing[:5])
-        if len(missing) > 5:
-            preview += "..."
+    if cycle_type == "weekly":
+        if not is_sunday(day):
+            raise ClosingError(
+                "O fechamento semanal so pode ser aberto aos domingos."
+            )
+        if has_weekly:
+            raise ClosingError(
+                "O fechamento semanal deste domingo ja foi realizado.", 409
+            )
+
+    cycle = Closing(
+        type=cycle_type,
+        operational_date=day,
+        status="open",
+        tolerance_json=json.dumps(get_tolerance(), sort_keys=True),
+    )
+    db.session.add(cycle)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
         raise ClosingError(
-            f"Preencha a quantidade de todos os produtos antes de finalizar. "
-            f"Pendentes: {preview}"
+            "Nao foi possivel abrir o fechamento. Atualize a tela e tente novamente.",
+            409,
         )
+    return cycle
 
-    tolerance = tolerance or get_tolerance()
 
-    variations = []
-    for product in products:
-        consolidated = consolidated_quantity(
-            product.quantity, product.grams, product.unit
-        )
-        variations.append((
-            product,
-            consolidated,
-            classify(
-                product.od_quantity, consolidated, product.unit, tolerance
-            ),
-        ))
-    waste_count = sum(
-        1 for _, _, variation in variations if variation["status"] == "waste"
-    )
-    surplus_count = sum(
-        1 for _, _, variation in variations if variation["status"] == "surplus"
-    )
+def close_cycle():
+    """Fecha o ciclo aberto em uma unica transacao SQLite (snapshot imutavel)."""
+    from models.counting import Closing, ClosingItem
+    from sqlalchemy.exc import IntegrityError, OperationalError
+
+    cycle = current_cycle()
+    if cycle is None:
+        raise ClosingError("Nao existe fechamento aberto para finalizar.", 409)
 
     try:
-        closing = Closing(
-            count_date=day,
-            tolerance_json=json.dumps(tolerance, sort_keys=True),
-            products_count=len(products),
-            waste_count=waste_count,
-            surplus_count=surplus_count,
+        # Serializa o fechamento com edicoes concorrentes antes de ler os saldos
+        lock = db.session.execute(
+            update(Closing)
+            .where(Closing.id == cycle.id, Closing.status == "open")
+            .values(status="open")
         )
-        db.session.add(closing)
-        db.session.flush()
+        if lock.rowcount != 1:
+            db.session.rollback()
+            raise ClosingError(
+                "Este fechamento ja foi finalizado por outra operacao.", 409
+            )
+
+        products = products_for_cycle(cycle)
+        if not products:
+            db.session.rollback()
+            raise ClosingError(
+                "Nao ha produtos para contabilizar neste fechamento."
+            )
+
+        missing = [
+            product.name for product in products if product.quantity is None
+        ]
+        if missing:
+            db.session.rollback()
+            preview = ", ".join(missing[:5])
+            if len(missing) > 5:
+                preview += "..."
+            raise ClosingError(
+                f"Preencha a quantidade de todos os produtos antes de "
+                f"finalizar. Pendentes: {preview}"
+            )
+
+        tolerance = cycle_tolerance(cycle)
+
+        variations = []
+        for product in products:
+            consolidated = consolidated_quantity(
+                product.quantity, product.grams, product.unit
+            )
+            variations.append((
+                product,
+                consolidated,
+                classify(
+                    product.od_quantity, consolidated, product.unit, tolerance
+                ),
+            ))
+        waste_count = sum(
+            1
+            for _, _, variation in variations
+            if variation["status"] == "waste"
+        )
+        surplus_count = sum(
+            1
+            for _, _, variation in variations
+            if variation["status"] == "surplus"
+        )
+
+        finished_at = datetime.now(timezone.utc)
+        transition = db.session.execute(
+            update(Closing)
+            .where(Closing.id == cycle.id, Closing.status == "open")
+            .values(
+                status="closed",
+                finished_at=finished_at,
+                products_count=len(products),
+                waste_count=waste_count,
+                surplus_count=surplus_count,
+            )
+        )
+        if transition.rowcount != 1:
+            db.session.rollback()
+            raise ClosingError(
+                "Este fechamento ja foi finalizado por outra operacao.", 409
+            )
 
         for product, consolidated, variation in variations:
             db.session.add(
                 ClosingItem(
-                    closing_id=closing.id,
+                    closing_id=cycle.id,
                     product_id=product.id,
                     product_name=product.name,
                     unit=product.unit,
@@ -361,30 +553,41 @@ def close_day(day=None, tolerance=None):
             product.grams = None
 
         db.session.commit()
-        return closing
-    except IntegrityError:
-        db.session.rollback()
-        raise ClosingError("A contagem deste dia ja foi finalizada.", 409)
+        db.session.refresh(cycle)
+        return cycle
     except ClosingError:
         db.session.rollback()
         raise
+    except IntegrityError:
+        db.session.rollback()
+        raise ClosingError(
+            "Este fechamento ja foi finalizado por outra operacao.", 409
+        )
+    except OperationalError:
+        db.session.rollback()
+        raise ClosingError(
+            "Conflito ao finalizar o fechamento. Tente novamente.", 409
+        )
     except Exception:
         db.session.rollback()
         raise
 
 
-def add_correction(closing, product_id, quantity, reason=None):
+def add_correction(cycle, product_id, quantity, reason=None):
     """Registra correcao como novo evento, sem tocar no fechamento original."""
     from models.counting import Correction
 
+    if cycle.status != "closed":
+        raise ClosingError("Fechamento ainda aberto: correcoes nao permitidas.")
+
     item = next(
-        (row for row in closing.items if row.product_id == product_id), None
+        (row for row in cycle.items if row.product_id == product_id), None
     )
     if item is None:
         raise ClosingError("Produto nao faz parte deste fechamento.")
 
     correction = Correction(
-        closing_id=closing.id,
+        closing_id=cycle.id,
         product_id=item.product_id,
         product_name=item.product_name,
         quantity=quantity,

@@ -2,15 +2,22 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from datetime import datetime, time
+from unittest.mock import patch
 
 from sqlalchemy import text
 
 from app import create_app
 from models import Closing, ClosingItem, Correction, Product
-from utils.counting import serialize_item
+from utils.counting import (
+    operational_date_for,
+    parse_cutoff,
+    serialize_item,
+)
 from utils.db import db
 
 MONDAY = "2026-12-14"
+TUESDAY = "2026-12-15"
 SUNDAY = "2026-12-13"
 
 
@@ -30,6 +37,7 @@ class SystemTestCase(unittest.TestCase):
                 Product(name="Mussarela", unit="KG", repeat="daily", od_quantity=10.0),
                 Product(name="Farinha", unit="KG", repeat="weekly", od_quantity=20.0),
                 Product(name="Caixa", unit="UN", repeat="daily", od_quantity=25.0),
+                Product(name="Presunto", unit="KG", repeat="daily"),
             ])
             db.session.commit()
 
@@ -48,6 +56,15 @@ class SystemTestCase(unittest.TestCase):
         with self.app.app_context():
             return Product.query.filter_by(name=name).one().id
 
+    def open_cycle(self, cycle_type=None):
+        body = {} if cycle_type is None else {"type": cycle_type}
+        return self.client.post("/count/open", json=body)
+
+    def ensure_cycle(self, cycle_type=None):
+        response = self.open_cycle(cycle_type)
+        self.assertEqual(response.status_code, 201, response.get_json())
+        return response.get_json()["cycle"]
+
     def patch_quantity(self, name, quantity):
         return self.client.patch(
             f"/count/item/{self.product_id(name)}",
@@ -64,38 +81,124 @@ class SystemTestCase(unittest.TestCase):
         return self.client.get("/count").get_json()
 
     def fill_daily(self):
-        self.assertEqual(self.patch_quantity("Mussarela", 8).status_code, 200)
-        self.assertEqual(self.patch_quantity("Caixa", 30).status_code, 200)
+        for name, quantity in (
+            ("Mussarela", 8),
+            ("Caixa", 30),
+            ("Presunto", 4),
+        ):
+            self.assertEqual(
+                self.patch_quantity(name, quantity).status_code, 200
+            )
 
     def close_day(self, confirm=True):
         return self.client.post("/count/close", json={"confirm": confirm})
 
-    # ---------- frequencia ----------
+    def current_cycle(self):
+        with self.app.app_context():
+            return Closing.query.filter_by(status="open").one()
 
-    def test_daily_products_show_every_day_and_weekly_only_on_sunday(self):
+    # ---------- abertura de ciclos ----------
+
+    def test_products_are_hidden_until_a_cycle_is_opened(self):
         data = self.count_data()
-        names = [item["name"] for item in data["products"]]
-        self.assertEqual(sorted(names), ["Caixa", "Mussarela"])
+        self.assertIsNone(data["cycle"])
+        self.assertTrue(data["can_open"])
+        self.assertEqual(data["next_type"], "daily")
+        self.assertEqual(data["products"], [])
+        self.assertEqual(data["hidden_weekly"], 1)
+        self.assertFalse(data["weekly_available"])
+
+        cycle = self.ensure_cycle()
+        self.assertEqual(cycle["type"], "daily")
+        data = self.count_data()
+        self.assertIsNotNone(data["cycle"])
+        self.assertEqual(data["cycle"]["id"], cycle["id"])
+        self.assertEqual(data["cycle"]["status"], "open")
+        self.assertEqual(
+            sorted(item["name"] for item in data["products"]),
+            ["Caixa", "Mussarela", "Presunto"],
+        )
         self.assertEqual(data["stats"]["weekly"], 0)
         self.assertEqual(data["hidden_weekly"], 1)
-        self.assertFalse(data["is_sunday"])
 
-        weekly_id = self.product_id("Farinha")
-        blocked = self.client.patch(
-            f"/count/item/{weekly_id}", json={"quantity": 10}
-        )
+        blocked = self.patch_quantity("Farinha", 10)
         self.assertEqual(blocked.status_code, 402)
+        self.assertIn("nao faz parte", blocked.get_json()["msg"])
 
+    def test_only_one_open_cycle_and_valid_types(self):
+        self.ensure_cycle("daily")
+        duplicate = self.open_cycle("daily")
+        self.assertEqual(duplicate.status_code, 409)
+
+        invalid = self.open_cycle("monthly")
+        self.assertEqual(invalid.status_code, 402)
+
+    def test_weekly_only_on_sunday_and_daily_after_weekly(self):
         self.set_day(SUNDAY)
         data = self.count_data()
-        names = [item["name"] for item in data["products"]]
-        self.assertIn("Farinha", names)
-        self.assertEqual(data["stats"]["weekly"], 1)
         self.assertTrue(data["is_sunday"])
+        self.assertTrue(data["weekly_available"])
+        self.assertEqual(data["next_type"], "weekly")
 
-    # ---------- classificacao ----------
+        weekly = self.ensure_cycle()  # domingo abre semanal por padrao
+        self.assertEqual(weekly["type"], "weekly")
+        data = self.count_data()
+        self.assertEqual(data["stats"]["weekly"], 1)
+        self.assertEqual(
+            sorted(item["name"] for item in data["products"]),
+            ["Caixa", "Farinha", "Mussarela", "Presunto"],
+        )
+
+        self.fill_daily()
+        self.assertEqual(self.patch_quantity("Farinha", 18).status_code, 200)
+        self.assertEqual(self.close_day().status_code, 201)
+
+        # Exatamente um fechamento semanal por domingo
+        again = self.open_cycle("weekly")
+        self.assertEqual(again.status_code, 409)
+        invalid = self.open_cycle("monthly")
+        self.assertEqual(invalid.status_code, 402)
+
+        data = self.count_data()
+        self.assertFalse(data["weekly_available"])
+        self.assertEqual(data["next_type"], "daily")
+
+        # Depois do semanal, o proximo ciclo e diario; semanais ficam fora
+        daily = self.ensure_cycle()
+        self.assertEqual(daily["type"], "daily")
+        data = self.count_data()
+        self.assertEqual(
+            sorted(item["name"] for item in data["products"]),
+            ["Caixa", "Mussarela", "Presunto"],
+        )
+        self.assertNotIn(
+            "Farinha", [item["name"] for item in data["products"]]
+        )
+        self.assertEqual(data["hidden_weekly"], 1)
+
+        self.fill_daily()
+        self.assertEqual(self.close_day().status_code, 201)
+
+        with self.app.app_context():
+            types = [
+                closing.type
+                for closing in Closing.query.filter_by(
+                    operational_date=datetime.fromisoformat(SUNDAY).date()
+                ).all()
+            ]
+            self.assertEqual(sorted(types), ["daily", "weekly"])
+            farinha = Product.query.filter_by(name="Farinha").one()
+            self.assertEqual(farinha.od_quantity, 18.0)
+            self.assertIsNone(farinha.quantity)
+
+    def test_weekly_cannot_be_opened_on_a_weekday(self):
+        blocked = self.open_cycle("weekly")
+        self.assertEqual(blocked.status_code, 402)
+
+    # ---------- classificacao / gramagem ----------
 
     def test_tolerance_classification_respects_unit(self):
+        self.ensure_cycle()
         waste = self.patch_quantity("Mussarela", 5).get_json()["product"]
         self.assertEqual(waste["variation"]["status"], "waste")
         self.assertEqual(waste["variation"]["diff"], -5.0)
@@ -120,6 +223,7 @@ class SystemTestCase(unittest.TestCase):
         self.assertEqual(unit_mild["variation"]["status"], "normal")
 
     def test_clearing_quantity_returns_pending(self):
+        self.ensure_cycle()
         self.patch_quantity("Mussarela", 9)
         cleared = self.patch_quantity("Mussarela", "").get_json()["product"]
         self.assertIsNone(cleared["quantity"])
@@ -128,75 +232,216 @@ class SystemTestCase(unittest.TestCase):
         negative = self.patch_quantity("Mussarela", -1)
         self.assertEqual(negative.status_code, 402)
 
+    def test_grams_above_999_are_consolidated_and_preserved(self):
+        self.ensure_cycle()
+        self.assertEqual(self.patch_quantity("Mussarela", 2).status_code, 200)
+        self.assertEqual(self.patch_grams("Mussarela", 1280).status_code, 200)
+
+        mussarela = next(
+            item for item in self.count_data()["products"]
+            if item["name"] == "Mussarela"
+        )
+        self.assertEqual(mussarela["quantity"], 2.0)
+        self.assertEqual(mussarela["grams"], 1280.0)
+        self.assertEqual(mussarela["consolidated"], 3.28)
+
+        self.assertEqual(self.patch_quantity("Caixa", 30).status_code, 200)
+        self.assertEqual(self.patch_quantity("Presunto", 4).status_code, 200)
+        self.assertEqual(self.close_day().status_code, 201)
+
+        with self.app.app_context():
+            item = ClosingItem.query.filter_by(product_name="Mussarela").one()
+            self.assertEqual(item.quantity, 2.0)
+            self.assertEqual(item.grams, 1280.0)
+            self.assertAlmostEqual(item.consolidated, 3.28)
+            product = Product.query.filter_by(name="Mussarela").one()
+            self.assertAlmostEqual(product.od_quantity, 3.28)
+            self.assertIsNone(product.quantity)
+            self.assertIsNone(product.grams)
+
+        report = self.client.get("/reports/1").get_json()
+        row = next(item for item in report["rows"] if item["product"] == "Mussarela")
+        self.assertEqual(row["grams"], 1280.0)
+        self.assertAlmostEqual(row["consolidated"], 3.28)
+
+        body = self.client.get("/reports/1/csv").get_data(as_text=True)
+        self.assertIn("Mussarela;10;2;1280;3,28;KG", body)
+
+    def test_grams_validation_and_un_keeps_units(self):
+        self.ensure_cycle()
+        self.assertEqual(self.patch_grams("Mussarela", 1000).status_code, 200)
+        self.assertEqual(self.patch_grams("Mussarela", -5).status_code, 402)
+        self.assertEqual(self.patch_grams("Mussarela", "abc").status_code, 402)
+
+        self.assertEqual(self.patch_quantity("Mussarela", 8).status_code, 200)
+        self.assertEqual(self.patch_quantity("Caixa", 5).status_code, 200)
+        self.assertEqual(self.patch_grams("Caixa", 200).status_code, 200)
+        self.assertEqual(self.patch_quantity("Presunto", 1).status_code, 200)
+
+        caixa = next(
+            item for item in self.count_data()["products"]
+            if item["name"] == "Caixa"
+        )
+        self.assertEqual(caixa["quantity"], 5.0)
+        self.assertEqual(caixa["grams"], 200.0)
+        self.assertEqual(caixa["consolidated"], 5.0)
+
+        self.assertEqual(self.close_day().status_code, 201)
+        with self.app.app_context():
+            item = ClosingItem.query.filter_by(product_name="Caixa").one()
+            self.assertEqual(item.grams, 200.0)
+            self.assertEqual(item.consolidated, 5.0)
+            product = Product.query.filter_by(name="Caixa").one()
+            self.assertEqual(product.od_quantity, 5.0)
+
+        body = self.client.get("/reports/1/csv").get_data(as_text=True)
+        self.assertIn("Caixa;25;5;200;5;UN", body)
+
+    def test_partial_updates_do_not_clear_the_other_field(self):
+        self.ensure_cycle()
+        self.assertEqual(self.patch_quantity("Mussarela", 8).status_code, 200)
+        self.assertEqual(self.patch_grams("Mussarela", 250).status_code, 200)
+        self.assertEqual(self.patch_quantity("Mussarela", 9).status_code, 200)
+
+        product = next(
+            item for item in self.count_data()["products"]
+            if item["name"] == "Mussarela"
+        )
+        self.assertEqual(product["quantity"], 9.0)
+        self.assertEqual(product["grams"], 250.0)
+
+        cleared = self.patch_grams("Mussarela", "").get_json()["product"]
+        self.assertIsNone(cleared["grams"])
+        self.assertEqual(cleared["quantity"], 9.0)
+
     # ---------- fechamento ----------
 
-    def test_close_requires_confirmation_and_all_quantities(self):
+    def test_close_requires_open_cycle_confirmation_and_all_quantities(self):
+        no_cycle = self.close_day()
+        self.assertEqual(no_cycle.status_code, 409)
+
+        self.ensure_cycle()
         self.assertEqual(self.close_day(confirm=False).status_code, 402)
 
         self.patch_quantity("Mussarela", 8)
+        self.patch_quantity("Caixa", 30)
         pending = self.close_day()
         self.assertEqual(pending.status_code, 402)
-        self.assertIn("Caixa", pending.get_json()["msg"])
+        self.assertIn("Presunto", pending.get_json()["msg"])
 
-        self.patch_quantity("Caixa", 30)
+        self.patch_quantity("Presunto", 4)
         response = self.close_day()
         self.assertEqual(response.status_code, 201)
+        closing = response.get_json()["closing"]
+        self.assertEqual(closing["type"], "daily")
+        self.assertEqual(closing["operational_date"], MONDAY)
+        self.assertEqual(closing["status"], "closed")
 
         with self.app.app_context():
-            closing = Closing.query.one()
-            self.assertEqual(closing.products_count, 2)
-            self.assertEqual(ClosingItem.query.count(), 2)
-            # Produtos semanais nao interferem no fechamento diario
+            stored = Closing.query.one()
+            self.assertEqual(stored.products_count, 3)
+            self.assertEqual(ClosingItem.query.count(), 3)
             farinha = Product.query.filter_by(name="Farinha").one()
             self.assertEqual(farinha.od_quantity, 20.0)
             self.assertIsNone(farinha.quantity)
-            # Proximo ciclo preparado
             mussarela = Product.query.filter_by(name="Mussarela").one()
             self.assertEqual(mussarela.od_quantity, 8.0)
             self.assertIsNone(mussarela.quantity)
 
-        data = self.count_data()
-        self.assertTrue(data["closed"])
-        self.assertEqual(data["closing_id"], 1)
-
-    def test_cannot_close_twice_or_edit_finalized_count(self):
-        self.fill_daily()
-        self.assertEqual(self.close_day().status_code, 201)
-
         self.assertEqual(self.close_day().status_code, 409)
         self.assertEqual(self.patch_quantity("Mussarela", 4).status_code, 409)
 
-        with self.app.app_context():
-            self.assertEqual(Closing.query.count(), 1)
-            self.assertEqual(ClosingItem.query.count(), 2)
-
-    def test_sunday_close_includes_weekly_products(self):
-        self.set_day(SUNDAY)
+    def test_multiple_daily_closings_on_same_operational_date(self):
+        self.ensure_cycle()
         self.fill_daily()
-        self.assertEqual(self.patch_quantity("Farinha", 18).status_code, 200)
-        self.assertEqual(self.close_day().status_code, 201)
+        first = self.close_day()
+        self.assertEqual(first.status_code, 201)
+        first_id = first.get_json()["closing"]["id"]
+
+        self.ensure_cycle()
+        self.patch_quantity("Mussarela", 7)
+        self.patch_quantity("Caixa", 31)
+        self.patch_quantity("Presunto", 5)
+        second = self.close_day()
+        self.assertEqual(second.status_code, 201)
+        second_id = second.get_json()["closing"]["id"]
+        self.assertNotEqual(first_id, second_id)
 
         with self.app.app_context():
-            closing = Closing.query.one()
-            self.assertEqual(closing.products_count, 3)
-            names = [item.product_name for item in closing.items]
-            self.assertIn("Farinha", names)
-            farinha = Product.query.filter_by(name="Farinha").one()
-            self.assertEqual(farinha.od_quantity, 18.0)
-            self.assertIsNone(farinha.quantity)
+            closings = (
+                Closing.query.filter_by(type="daily", operational_date=datetime.fromisoformat(MONDAY).date())
+                .order_by(Closing.id.asc())
+                .all()
+            )
+            self.assertEqual([item.id for item in closings], [first_id, second_id])
+            self.assertEqual(ClosingItem.query.count(), 6)
+            second_item = ClosingItem.query.filter_by(
+                closing_id=second_id, product_name="Mussarela"
+            ).one()
+            self.assertEqual(second_item.quantity, 7.0)
+            self.assertEqual(second_item.od_quantity, 8.0)
 
-        self.set_day("2026-12-14")
+        history = self.client.get("/history").get_json()
+        self.assertEqual([item["id"] for item in history], [second_id, first_id])
+        detail = self.client.get(f"/history/{first_id}").get_json()
+        self.assertEqual(detail["operational_date"], MONDAY)
+        first_item = next(
+            item for item in detail["items"]
+            if item["product_name"] == "Mussarela"
+        )
+        self.assertEqual(first_item["quantity"], 8.0)
+        self.assertEqual(first_item["od_quantity"], 10.0)
+
+    def test_cycle_keeps_operational_date_when_finished_on_another_day(self):
+        self.ensure_cycle()
+        self.fill_daily()
+        self.set_day(TUESDAY)  # fechamento acontece depois da virada do calendario
+
+        response = self.close_day()
+        self.assertEqual(response.status_code, 201)
+        closing = response.get_json()["closing"]
+        self.assertEqual(closing["operational_date"], MONDAY)
+        self.assertIsNotNone(closing["finished_at"])
+
+        with self.app.app_context():
+            stored = Closing.query.one()
+            self.assertEqual(stored.operational_date.isoformat(), MONDAY)
+            self.assertIsNotNone(stored.finished_at)
+
         data = self.count_data()
-        self.assertFalse(data["closed"])
-        names = [item["name"] for item in data["products"]]
-        self.assertNotIn("Farinha", names)
-        mussarela = next(item for item in data["products"] if item["name"] == "Mussarela")
-        self.assertEqual(mussarela["od_quantity"], 8.0)
-        self.assertIsNone(mussarela["quantity"])
+        self.assertIsNone(data["cycle"])
+        self.assertEqual(data["date"], TUESDAY)
+        self.assertEqual(data["last_closing"]["operational_date"], MONDAY)
+
+    def test_events_are_emitted_after_successful_changes(self):
+        with patch("routes.count.emit_state") as emit:
+            self.ensure_cycle()
+            emit.assert_called_once()
+            self.assertEqual(emit.call_args.args[0], ["count", "calc"])
+
+            emit.reset_mock()
+            self.patch_quantity("Mussarela", 8)
+            emit.assert_called_once()
+            self.assertEqual(
+                emit.call_args.args[0],
+                ["count", "calc"],
+            )
+
+            emit.reset_mock()
+            self.patch_quantity("Mussarela", -1)
+            emit.assert_not_called()
+
+            self.patch_quantity("Caixa", 30)
+            self.patch_quantity("Presunto", 4)
+            emit.reset_mock()
+            self.assertEqual(self.close_day().status_code, 201)
+            emit.assert_called_once()
+            self.assertIn("history", emit.call_args.args[0])
 
     # ---------- historico / imutabilidade ----------
 
     def test_history_is_immutable_and_corrections_are_new_events(self):
+        self.ensure_cycle()
         self.fill_daily()
         self.assertEqual(self.close_day().status_code, 201)
 
@@ -219,8 +464,8 @@ class SystemTestCase(unittest.TestCase):
             db.session.rollback()
 
         detail = self.client.get("/history/1").get_json()
-        self.assertEqual(detail["products_count"], 2)
-        self.assertEqual(len(detail["items"]), 2)
+        self.assertEqual(detail["products_count"], 3)
+        self.assertEqual(len(detail["items"]), 3)
 
         mussarela_id = self.product_id("Mussarela")
         created = self.client.post(
@@ -249,13 +494,32 @@ class SystemTestCase(unittest.TestCase):
         )
         self.assertEqual(invalid.status_code, 402)
 
-    # ---------- relatorios ----------
-
-    def test_report_uses_closing_snapshot(self):
+    def test_history_lists_only_closed_cycles(self):
+        self.ensure_cycle()
         self.fill_daily()
         self.assertEqual(self.close_day().status_code, 201)
 
-        # Alterar o cadastro depois do fechamento nao muda o relatorio
+        open_cycle = self.ensure_cycle()
+        history = self.client.get("/history").get_json()
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["id"], 1)
+
+        opening_detail = self.client.get(f"/history/{open_cycle['id']}")
+        self.assertEqual(opening_detail.status_code, 409)
+
+        opening_correction = self.client.post(
+            f"/history/{open_cycle['id']}/corrections",
+            json={"product_id": self.product_id("Mussarela"), "quantity": 1},
+        )
+        self.assertEqual(opening_correction.status_code, 402)
+
+    # ---------- relatorios ----------
+
+    def test_report_uses_closed_snapshot_and_new_filename(self):
+        self.ensure_cycle()
+        self.fill_daily()
+        self.assertEqual(self.close_day().status_code, 201)
+
         mussarela_id = self.product_id("Mussarela")
         self.assertEqual(
             self.client.patch(
@@ -266,7 +530,9 @@ class SystemTestCase(unittest.TestCase):
         )
 
         report = self.client.get("/reports/1").get_json()
-        self.assertEqual(len(report["rows"]), 2)
+        self.assertEqual(len(report["rows"]), 3)
+        self.assertEqual(report["closing"]["type"], "daily")
+        self.assertEqual(report["closing"]["operational_date"], MONDAY)
         row = next(item for item in report["rows"] if item["product"] == "Mussarela")
         self.assertEqual(row["od_quantity"], 10.0)
         self.assertEqual(row["quantity"], 8.0)
@@ -277,7 +543,10 @@ class SystemTestCase(unittest.TestCase):
         csv_response = self.client.get("/reports/1/csv")
         self.assertEqual(csv_response.status_code, 200)
         self.assertIn("text/csv", csv_response.headers["Content-Type"])
-        self.assertIn("pulse_2026-12-14.csv", csv_response.headers["Content-Disposition"])
+        self.assertIn(
+            "pulse_2026-12-14_daily_1.csv",
+            csv_response.headers["Content-Disposition"],
+        )
         body = csv_response.get_data(as_text=True)
         self.assertIn(
             "Produto;Quantidade anterior;Quantidade principal;"
@@ -287,100 +556,12 @@ class SystemTestCase(unittest.TestCase):
         self.assertIn("Mussarela;10;8;;8;KG", body)
         self.assertIn("Caixa;25;30;;30;UN", body)
 
-    # ---------- gramagem ----------
-
-    def test_grams_are_consolidated_in_kg_and_preserved(self):
-        self.assertEqual(self.patch_quantity("Mussarela", 2).status_code, 200)
-        self.assertEqual(self.patch_grams("Mussarela", 350).status_code, 200)
-
-        mussarela = next(
-            item for item in self.count_data()["products"]
-            if item["name"] == "Mussarela"
-        )
-        self.assertEqual(mussarela["quantity"], 2.0)
-        self.assertEqual(mussarela["grams"], 350.0)
-        self.assertEqual(mussarela["consolidated"], 2.35)
-
-        # Atualizar a quantidade principal nao apaga a gramagem
-        self.assertEqual(self.patch_quantity("Mussarela", 2.5).status_code, 200)
-        mussarela = next(
-            item for item in self.count_data()["products"]
-            if item["name"] == "Mussarela"
-        )
-        self.assertEqual(mussarela["grams"], 350.0)
-        self.assertEqual(mussarela["consolidated"], 2.85)
-
-        self.assertEqual(self.patch_quantity("Caixa", 30).status_code, 200)
-        self.assertEqual(self.close_day().status_code, 201)
-
-        with self.app.app_context():
-            item = ClosingItem.query.filter_by(product_name="Mussarela").one()
-            self.assertEqual(item.quantity, 2.5)
-            self.assertEqual(item.grams, 350.0)
-            self.assertEqual(item.consolidated, 2.85)
-            self.assertEqual(item.difference, -7.15)
-
-            product = Product.query.filter_by(name="Mussarela").one()
-            self.assertEqual(product.od_quantity, 2.85)
-            self.assertIsNone(product.quantity)
-            self.assertIsNone(product.grams)
-
-        report = self.client.get("/reports/1").get_json()
-        row = next(item for item in report["rows"] if item["product"] == "Mussarela")
-        self.assertEqual(row["quantity"], 2.5)
-        self.assertEqual(row["grams"], 350.0)
-        self.assertEqual(row["consolidated"], 2.85)
-
-        body = self.client.get("/reports/1/csv").get_data(as_text=True)
-        self.assertIn("Mussarela;10;2,5;350;2,85;KG", body)
-
-    def test_grams_validation_and_un_keeps_units(self):
-        self.assertEqual(self.patch_grams("Mussarela", 1000).status_code, 402)
-        self.assertEqual(self.patch_grams("Mussarela", -5).status_code, 402)
-        self.assertEqual(self.patch_grams("Mussarela", "abc").status_code, 402)
-
-        self.assertEqual(self.patch_quantity("Mussarela", 8).status_code, 200)
-        self.assertEqual(self.patch_quantity("Caixa", 5).status_code, 200)
-        self.assertEqual(self.patch_grams("Caixa", 200).status_code, 200)
-
-        caixa = next(
-            item for item in self.count_data()["products"]
-            if item["name"] == "Caixa"
-        )
-        # UN: gramagem e informativa, sem conversao dimensional
-        self.assertEqual(caixa["quantity"], 5.0)
-        self.assertEqual(caixa["grams"], 200.0)
-        self.assertEqual(caixa["consolidated"], 5.0)
-
-        self.assertEqual(self.close_day().status_code, 201)
-
-        with self.app.app_context():
-            item = ClosingItem.query.filter_by(product_name="Caixa").one()
-            self.assertEqual(item.quantity, 5.0)
-            self.assertEqual(item.grams, 200.0)
-            self.assertEqual(item.consolidated, 5.0)
-            product = Product.query.filter_by(name="Caixa").one()
-            self.assertEqual(product.od_quantity, 5.0)
-            self.assertIsNone(product.grams)
-
-        body = self.client.get("/reports/1/csv").get_data(as_text=True)
-        self.assertIn("Caixa;25;5;200;5;UN", body)
-
-    def test_partial_updates_do_not_clear_the_other_field(self):
-        self.assertEqual(self.patch_quantity("Mussarela", 8).status_code, 200)
-        self.assertEqual(self.patch_grams("Mussarela", 250).status_code, 200)
-        self.assertEqual(self.patch_quantity("Mussarela", 9).status_code, 200)
-
-        product = next(
-            item for item in self.count_data()["products"]
-            if item["name"] == "Mussarela"
-        )
-        self.assertEqual(product["quantity"], 9.0)
-        self.assertEqual(product["grams"], 250.0)
-
-        cleared = self.patch_grams("Mussarela", "").get_json()["product"]
-        self.assertIsNone(cleared["grams"])
-        self.assertEqual(cleared["quantity"], 9.0)
+    def test_report_rejects_open_cycle(self):
+        cycle = self.ensure_cycle()
+        response = self.client.get(f"/reports/{cycle['id']}")
+        self.assertEqual(response.status_code, 409)
+        csv_response = self.client.get(f"/reports/{cycle['id']}/csv")
+        self.assertEqual(csv_response.status_code, 409)
 
     # ---------- calculadora ----------
 
@@ -408,18 +589,49 @@ class SystemTestCase(unittest.TestCase):
         self.assertEqual(invalid.status_code, 402)
 
     def test_calculator_apply_uses_count_validation(self):
-        # O valor aplicado pela calculadora passa pela mesma rota da contagem
-        self.patch_quantity("Mussarela", 8)
+        no_cycle = self.patch_quantity("Mussarela", 3.8)
+        self.assertEqual(no_cycle.status_code, 409)
+
+        self.ensure_cycle()
+        self.assertEqual(self.patch_quantity("Mussarela", 3.8).status_code, 200)
+        applied = self.patch_quantity("Mussarela", 3.8).get_json()["product"]
+        self.assertAlmostEqual(applied["quantity"], 3.8)
+
         self.fill_daily()
         self.assertEqual(self.close_day().status_code, 201)
-
-        blocked = self.client.patch(
-            f"/count/item/{self.product_id('Mussarela')}",
-            json={"quantity": 3.8},
-        )
+        blocked = self.patch_quantity("Mussarela", 3.8)
         self.assertEqual(blocked.status_code, 409)
 
     # ---------- configuracoes ----------
+
+    def test_cutoff_setting_and_operational_date(self):
+        settings = self.client.get("/settings").get_json()
+        self.assertEqual(settings["cutoff"], "")
+
+        saved = self.client.post("/settings", json={"cutoff": "04:30"})
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.get_json()["cutoff"], "04:30")
+
+        settings = self.client.get("/settings").get_json()
+        self.assertEqual(settings["cutoff"], "04:30")
+
+        invalid = self.client.post("/settings", json={"cutoff": "25:00"})
+        self.assertEqual(invalid.status_code, 402)
+
+        cleared = self.client.post("/settings", json={"cutoff": ""})
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(cleared.get_json()["cutoff"], "")
+
+        cutoff, error = parse_cutoff("04:00")
+        self.assertIsNone(error)
+        self.assertEqual(
+            operational_date_for(datetime(2026, 12, 14, 3, 59), cutoff).isoformat(),
+            "2026-12-13",
+        )
+        self.assertEqual(
+            operational_date_for(datetime(2026, 12, 14, 4, 0), cutoff).isoformat(),
+            "2026-12-14",
+        )
 
     def test_tolerance_settings_are_configurable_and_applied(self):
         response = self.client.post("/settings", json={
@@ -434,6 +646,7 @@ class SystemTestCase(unittest.TestCase):
         settings = self.client.get("/settings").get_json()
         self.assertEqual(settings["tolerance"]["UN"]["surplus_pct"], 1.0)
 
+        self.ensure_cycle()
         waste = self.patch_quantity("Mussarela", 8).get_json()["product"]
         self.assertEqual(waste["variation"]["status"], "waste")
 
@@ -482,8 +695,10 @@ class SystemTestCase(unittest.TestCase):
         )
         self.assertEqual(quantity_patch.status_code, 402)
 
+        self.ensure_cycle()
         self.fill_daily()
         self.assertEqual(self.close_day().status_code, 201)
+
         protected = self.client.delete(f"/products?id={self.product_id('Mussarela')}")
         self.assertEqual(protected.status_code, 409)
 
@@ -491,16 +706,71 @@ class SystemTestCase(unittest.TestCase):
         removed = self.client.delete(f"/products?id={removable_id}")
         self.assertEqual(removed.status_code, 200)
 
-    # ---------- paginas ----------
+    # ---------- paginas / PWA ----------
 
     def test_pages_render(self):
-        for path in ["/", "/calculadora", "/historico", "/relatorios", "/produtos", "/configuracoes"]:
+        for path in [
+            "/",
+            "/calculadora",
+            "/historico",
+            "/relatorios",
+            "/produtos",
+            "/configuracoes",
+            "/offline",
+        ]:
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200, path)
 
+        home = self.client.get("/").get_data(as_text=True)
+        self.assertIn("/manifest.json", home)
+        self.assertIn("<title>Contagem Dominos</title>", home)
+        self.assertIn("mobile-dock", home)
+        self.assertIn("data-theme", home)
+        self.assertIn("products-cards", home)
+        self.assertIn("Finalizar\n", home)
+        self.assertNotIn("theme-toggle", home)
+        self.assertNotIn("live-status", home)
+        self.assertNotIn("Sincronizado", home)
+        self.assertIn("static/vendor/socket.io.min.js", home)
+
+        settings = self.client.get("/configuracoes").get_data(as_text=True)
+        self.assertIn('id="theme-options"', settings)
+        for theme in ["blue", "red", "gradient", "dark"]:
+            self.assertIn(f'data-theme-value="{theme}"', settings)
+
+    def test_pwa_manifest_service_worker_and_icons(self):
+        manifest = self.client.get("/manifest.json")
+        self.assertEqual(manifest.status_code, 200)
+        data = manifest.get_json()
+        self.assertEqual(data["name"], "Domino's Contagem")
+        self.assertEqual(data["short_name"], "Domino's")
+        self.assertEqual(data["start_url"], "/")
+        self.assertEqual(data["display"], "standalone")
+        self.assertEqual(data["theme_color"], "#006491")
+        self.assertGreaterEqual(len(data["icons"]), 3)
+
+        service_worker = self.client.get("/sw.js").get_data(as_text=True)
+        self.assertIn("CACHE_NAME", service_worker)
+        self.assertIn("dominos-static-v2", service_worker)
+        self.assertIn("request.mode === 'navigate'", service_worker)
+        self.assertNotIn("'/count'", service_worker)
+        self.assertEqual(
+            self.client.get("/sw.js").headers["Service-Worker-Allowed"], "/"
+        )
+
+        for icon in [
+            "/static/img/favicon.ico",
+            "/static/img/favicon-32.png",
+            "/static/img/icon-192.png",
+            "/static/img/icon-512.png",
+            "/static/img/icon-maskable-512.png",
+            "/static/img/apple-touch-icon.png",
+        ]:
+            self.assertEqual(self.client.get(icon).status_code, 200, icon)
+
 
 class MigrationTestCase(unittest.TestCase):
-    """Garante que bancos existentes recebem as colunas novas sem perder dados."""
+    """Garante que bancos existentes recebem o modelo de ciclos sem perder dados."""
 
     LEGACY_SCHEMA = """
     CREATE TABLE product (
@@ -578,26 +848,44 @@ class MigrationTestCase(unittest.TestCase):
                     text("PRAGMA table_info(closing_item)")
                 )
             }
+            closing_columns = {
+                row[1]
+                for row in db.session.execute(
+                    text("PRAGMA table_info(closing)")
+                )
+            }
             self.assertIn("grams", product_columns)
             self.assertIn("grams", item_columns)
             self.assertIn("consolidated", item_columns)
+            self.assertIn("type", closing_columns)
+            self.assertIn("operational_date", closing_columns)
+            self.assertIn("started_at", closing_columns)
+            self.assertIn("finished_at", closing_columns)
 
             product = db.session.get(Product, 1)
             self.assertEqual(product.name, "Mussarela")
             self.assertEqual(product.od_quantity, 10.0)
             self.assertIsNone(product.grams)
 
+            legacy = db.session.get(Closing, 1)
+            self.assertEqual(legacy.type, "daily")
+            self.assertEqual(legacy.operational_date.isoformat(), "2026-12-13")
+            self.assertEqual(legacy.status, "closed")
+            self.assertIsNotNone(legacy.finished_at)
+
             item = db.session.get(ClosingItem, 1)
             self.assertEqual(item.quantity, 8.0)
             self.assertIsNone(item.grams)
             self.assertIsNone(item.consolidated)
-            legacy = serialize_item(item)
-            self.assertEqual(legacy["consolidated"], 8.0)
-            self.assertIsNone(legacy["grams"])
+            serialized = serialize_item(item)
+            self.assertEqual(serialized["consolidated"], 8.0)
+            self.assertIsNone(serialized["grams"])
 
         detail = client.get("/history/1").get_json()
         self.assertEqual(detail["items"][0]["consolidated"], 8.0)
         self.assertEqual(detail["items"][0]["quantity"], 8.0)
+        self.assertEqual(detail["type"], "daily")
+        self.assertEqual(detail["operational_date"], "2026-12-13")
 
         # Executar novamente nao recria nem falha (migracao idempotente)
         create_app(config)

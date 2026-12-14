@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Configuracoes{% endblock %}
+{% block title %}Configurações{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -12,6 +12,64 @@
 		<span class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
 		<i class="bi bi-check2 me-1"></i>Salvar configuracoes
 	</button>
+</div>
+
+<div class="card shadow-sm mb-3">
+	<div class="card-header bg-body">
+		<i class="bi bi-palette me-1"></i>Tema da interface
+	</div>
+	<div class="card-body">
+		<p class="small text-secondary">
+			Escolha a aparencia do aplicativo. A preferencia fica salva neste dispositivo e e aplicada imediatamente.
+		</p>
+		<div class="theme-options" id="theme-options" role="radiogroup" aria-label="Tema da interface">
+			<label class="theme-option" data-theme-value="blue">
+				<input class="form-check-input" type="radio" name="theme" value="blue">
+				<span class="theme-swatch blue"></span>
+				<span class="d-block fw-semibold small">Domino's Blue</span>
+				<span class="d-block text-secondary theme-option__hint">Azul predominante com destaque vermelho.</span>
+			</label>
+			<label class="theme-option" data-theme-value="red">
+				<input class="form-check-input" type="radio" name="theme" value="red">
+				<span class="theme-swatch red"></span>
+				<span class="d-block fw-semibold small">Domino's Red</span>
+				<span class="d-block text-secondary theme-option__hint">Vermelho predominante com apoio azul.</span>
+			</label>
+			<label class="theme-option" data-theme-value="gradient">
+				<input class="form-check-input" type="radio" name="theme" value="gradient">
+				<span class="theme-swatch gradient"></span>
+				<span class="d-block fw-semibold small">Domino's Gradient</span>
+				<span class="d-block text-secondary theme-option__hint">Gradiente azul e vermelho em elementos-chave.</span>
+			</label>
+			<label class="theme-option" data-theme-value="dark">
+				<input class="form-check-input" type="radio" name="theme" value="dark">
+				<span class="theme-swatch dark"></span>
+				<span class="d-block fw-semibold small">Domino's Dark</span>
+				<span class="d-block text-secondary theme-option__hint">Superficies escuras com destaques da marca.</span>
+			</label>
+		</div>
+	</div>
+</div>
+
+<div class="card shadow-sm mb-3">
+	<div class="card-header bg-body">
+		<i class="bi bi-clock-history me-1"></i>Virada operacional
+	</div>
+	<div class="card-body">
+		<div class="row g-3 align-items-start">
+			<div class="col-md-4 col-lg-3">
+				<label for="cutoff" class="form-label small">Horario de virada</label>
+				<input id="cutoff" class="form-control" type="time" aria-describedby="cutoff-help">
+			</div>
+			<div class="col-md-8 col-lg-9">
+				<p class="small text-secondary mb-0" id="cutoff-help">
+					Um fechamento iniciado antes deste horario pertence a data operacional anterior.
+					Deixe vazio para usar a data do calendario. Exemplo: virada as 04:00 mantem a
+					contagem da madrugada no dia anterior.
+				</p>
+			</div>
+		</div>
+	</div>
 </div>
 
 <div class="alert alert-secondary small">

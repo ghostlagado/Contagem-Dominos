@@ -3,6 +3,7 @@
 
 	const state = {
 		products: [],
+		cycle: null,
 		closed: false,
 		selected: null,
 		activeIndex: -1,
@@ -47,8 +48,40 @@
 				hideMenu();
 			}
 		});
+		App.live.onScopes(['count', 'calc'], refreshProducts);
 		loadProducts();
 	});
+
+	function applyData(data) {
+		const selectedId = state.selected ? state.selected.id : null;
+		state.products = data.products || [];
+		state.cycle = data.cycle || null;
+		state.closed = !state.cycle;
+
+		if (selectedId) {
+			const updated = state.products.find((item) => item.id === selectedId);
+			if (updated) {
+				state.selected = updated;
+				updateSelectedInfo();
+			} else {
+				clearSelection();
+			}
+		}
+
+		updateClosedNote();
+		updateApplyState();
+	}
+
+	function updateClosedNote() {
+		if (!state.closed) {
+			closedNote.classList.add('d-none');
+			return;
+		}
+		closedNote.innerHTML = state.products.length > 0
+			? '<i class="bi bi-lock-fill me-1"></i>O dia ja foi finalizado. A calculadora continua funcionando, mas nao e possivel aplicar resultados.'
+			: '<i class="bi bi-info-circle me-1"></i>Nenhuma contagem aberta. A calculadora funciona normalmente; abra uma contagem para aplicar resultados aos produtos.';
+		closedNote.classList.remove('d-none');
+	}
 
 	async function loadProducts() {
 		const result = await App.api('/count');
@@ -56,12 +89,15 @@
 			App.toast(result.message || 'Falha ao carregar os produtos.', 'danger');
 			return;
 		}
-		state.products = result.data.products || [];
-		state.closed = Boolean(result.data.closed);
-		if (state.closed) {
-			closedNote.classList.remove('d-none');
+		applyData(result.data);
+	}
+
+	async function refreshProducts() {
+		const result = await App.api('/count');
+		if (!result.ok) {
+			return;
 		}
-		updateApplyState();
+		applyData(result.data);
 	}
 
 	/* ---------- Calculadora ---------- */
@@ -333,7 +369,7 @@
 	function renderMenu() {
 		const items = visibleProducts();
 		if (items.length === 0) {
-			menu.innerHTML = '<div class="list-group-item small text-secondary">Nenhum produto da contagem de hoje encontrado.</div>';
+			menu.innerHTML = '<div class="list-group-item small text-secondary">Nenhum produto na contagem aberta corresponde a busca.</div>';
 		} else {
 			menu.innerHTML = items.map((item, index) => `
 				<button type="button" class="list-group-item list-group-item-action combobox-item ${index === state.activeIndex ? 'active' : ''}" data-index="${index}" role="option">
@@ -498,8 +534,9 @@
 		if (!response.ok) {
 			if (response.status === 409) {
 				state.closed = true;
-				closedNote.classList.remove('d-none');
+				updateClosedNote();
 				App.toast(response.message, 'warning');
+				await refreshProducts();
 			} else {
 				App.toast(response.message || 'Nao foi possivel aplicar o resultado.', 'danger');
 			}

@@ -5,7 +5,7 @@ load_dotenv()  # Load .env in debug mode
 import os
 from pathlib import Path
 
-from flask import Flask, render_template
+from flask import Flask, render_template, send_from_directory
 from sqlalchemy import text
 
 from models import Closing, ClosingItem, Correction, Product, Setting  # noqa: F401
@@ -21,10 +21,19 @@ HOST = os.getenv("HOST", "0.0.0.0")
 PORT = os.getenv("PORT", 5000)
 
 # O historico fechado e imutavel tambem no nivel do SQLite
+TRIGGER_RESETS = (
+    "DROP TRIGGER IF EXISTS closing_block_update",
+    "DROP TRIGGER IF EXISTS closing_block_delete",
+    "DROP TRIGGER IF EXISTS closing_item_block_update",
+    "DROP TRIGGER IF EXISTS closing_item_block_delete",
+)
+
 IMMUTABLE_TRIGGERS = (
+    # A transicao open -> closed e permitida; depois disso nada mais muda
     """
     CREATE TRIGGER IF NOT EXISTS closing_block_update
     BEFORE UPDATE ON closing
+    WHEN OLD.status = 'closed'
     BEGIN SELECT RAISE(ABORT, 'Fechamento imutavel'); END
     """,
     """
@@ -76,10 +85,85 @@ def _migrate_schema():
             }
             if existing and column not in existing:
                 connection.exec_driver_sql(statement)
+        _migrate_closing_cycles(connection)
+
+
+def _migrate_closing_cycles(connection):
+    """Substitui o fechamento unico por data pelo modelo de ciclos."""
+    columns = {
+        row[1]
+        for row in connection.exec_driver_sql("PRAGMA table_info(closing)")
+    }
+    if not columns or "operational_date" in columns:
+        return
+    if "count_date" not in columns:
+        return
+
+    connection.exec_driver_sql("DROP TRIGGER IF EXISTS closing_block_update")
+    connection.exec_driver_sql("DROP TRIGGER IF EXISTS closing_block_delete")
+    connection.exec_driver_sql("DROP TABLE IF EXISTS closing_cycle_new")
+    connection.exec_driver_sql(
+        """
+        CREATE TABLE closing_cycle_new (
+            id INTEGER NOT NULL,
+            type VARCHAR(10) NOT NULL,
+            operational_date DATE NOT NULL,
+            started_at DATETIME NOT NULL,
+            finished_at DATETIME,
+            status VARCHAR(10) NOT NULL,
+            tolerance_json TEXT NOT NULL,
+            products_count INTEGER NOT NULL,
+            waste_count INTEGER NOT NULL,
+            surplus_count INTEGER NOT NULL,
+            PRIMARY KEY (id)
+        )
+        """
+    )
+    connection.exec_driver_sql(
+        """
+        INSERT INTO closing_cycle_new (
+            id, type, operational_date, started_at, finished_at, status,
+            tolerance_json, products_count, waste_count, surplus_count
+        )
+        SELECT
+            id,
+            'daily',
+            count_date,
+            COALESCE(closed_at, CURRENT_TIMESTAMP),
+            closed_at,
+            'closed',
+            tolerance_json,
+            products_count,
+            waste_count,
+            surplus_count
+        FROM closing
+        """
+    )
+    connection.exec_driver_sql("DROP TABLE closing")
+    connection.exec_driver_sql(
+        "ALTER TABLE closing_cycle_new RENAME TO closing"
+    )
+    connection.exec_driver_sql(
+        "CREATE INDEX ix_closing_operational_date ON closing (operational_date)"
+    )
+    connection.exec_driver_sql(
+        """
+        CREATE UNIQUE INDEX uq_closing_weekly
+        ON closing (operational_date) WHERE type = 'weekly'
+        """
+    )
+    connection.exec_driver_sql(
+        """
+        CREATE UNIQUE INDEX uq_closing_open
+        ON closing (status) WHERE status = 'open'
+        """
+    )
 
 
 def _install_triggers():
     with db.engine.begin() as connection:
+        for statement in TRIGGER_RESETS:
+            connection.exec_driver_sql(statement)
         for statement in IMMUTABLE_TRIGGERS:
             connection.execute(text(statement))
 
@@ -125,6 +209,27 @@ def create_app(config=None):
     @app.get("/configuracoes")
     def settings_page():
         return render_template("settings.html", active="settings")
+
+    @app.get("/offline")
+    def offline_page():
+        return render_template("offline.html", active="offline")
+
+    @app.get("/manifest.json")
+    def manifest():
+        response = send_from_directory(
+            app.static_folder, "manifest.json", mimetype="application/manifest+json"
+        )
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    @app.get("/sw.js")
+    def service_worker():
+        response = send_from_directory(
+            app.static_folder, "sw.js", mimetype="application/javascript"
+        )
+        response.headers["Service-Worker-Allowed"] = "/"
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
     with app.app_context():
         db.create_all()

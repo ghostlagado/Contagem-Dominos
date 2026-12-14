@@ -1,6 +1,13 @@
 window.App = (() => {
 	'use strict';
 
+	const THEME_KEY = 'dominos-theme';
+	const THEMES = {
+		blue: { label: "Domino's Blue", bs: 'light', color: '#006491' },
+		red: { label: "Domino's Red", bs: 'light', color: '#c8102e' },
+		gradient: { label: "Domino's Gradient", bs: 'light', color: '#006491' },
+		dark: { label: "Domino's Dark", bs: 'dark', color: '#0f1419' },
+	};
 	const STATUS = {
 		waste: {
 			label: 'Desperdicio',
@@ -34,6 +41,61 @@ window.App = (() => {
 		},
 	};
 
+	function storageGet(key) {
+		try {
+			return window.localStorage.getItem(key);
+		} catch (error) {
+			return null;
+		}
+	}
+
+	function storageSet(key, value) {
+		try {
+			window.localStorage.setItem(key, value);
+		} catch (error) {
+			/* modo privado pode bloquear o armazenamento */
+		}
+	}
+
+	/* ---------- Temas ---------- */
+
+	/** Normaliza o tema salvo, migrando os valores antigos claro/escuro. */
+	function normalizeTheme(theme) {
+		if (theme === 'light') {
+			return 'blue';
+		}
+		return THEMES[theme] ? theme : 'blue';
+	}
+
+	function preferredTheme() {
+		const stored = storageGet(THEME_KEY);
+		if (stored) {
+			return normalizeTheme(stored);
+		}
+		return normalizeTheme(document.documentElement.getAttribute('data-theme'));
+	}
+
+	function currentTheme() {
+		return normalizeTheme(document.documentElement.getAttribute('data-theme'));
+	}
+
+	/** Aplica o tema, persiste no dispositivo e atualiza a cor da barra do navegador. */
+	function applyTheme(theme, persist = true) {
+		const value = normalizeTheme(theme);
+		const meta = THEMES[value];
+		const root = document.documentElement;
+		root.setAttribute('data-theme', value);
+		root.setAttribute('data-bs-theme', meta.bs);
+		const themeColor = document.querySelector('meta[name="theme-color"]');
+		if (themeColor) {
+			themeColor.setAttribute('content', meta.color);
+		}
+		if (persist) {
+			storageSet(THEME_KEY, value);
+		}
+		return value;
+	}
+
 	function escapeHtml(value) {
 		return String(value ?? '')
 			.replaceAll('&', '&amp;')
@@ -48,6 +110,7 @@ window.App = (() => {
 		if (!container) {
 			return;
 		}
+		const inverse = ['primary', 'danger', 'success', 'dark', 'secondary'].includes(variant);
 		const element = document.createElement('div');
 		element.className = `toast align-items-center text-bg-${variant} border-0`;
 		element.setAttribute('role', 'status');
@@ -55,7 +118,7 @@ window.App = (() => {
 		element.innerHTML = `
 			<div class="d-flex">
 				<div class="toast-body">${escapeHtml(message)}</div>
-				<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Fechar"></button>
+				<button type="button" class="btn-close ${inverse ? 'btn-close-white' : ''} me-2 m-auto" data-bs-dismiss="toast" aria-label="Fechar"></button>
 			</div>
 		`;
 		container.appendChild(element);
@@ -90,7 +153,9 @@ window.App = (() => {
 				ok: false,
 				status: 0,
 				data: null,
-				message: 'Falha de conexao com o servidor.',
+				message: navigator.onLine === false
+					? 'Sem conexao com o servidor. Reconecte para salvar.'
+					: 'Falha de conexao com o servidor.',
 			};
 		}
 	}
@@ -166,6 +231,10 @@ window.App = (() => {
 		});
 	}
 
+	function cycleTypeLabel(type) {
+		return type === 'weekly' ? 'Semanal' : 'Diaria';
+	}
+
 	function variationBadge(variation) {
 		const status = (variation && variation.status) || 'pending';
 		const meta = STATUS[status] || STATUS.pending;
@@ -199,10 +268,122 @@ window.App = (() => {
 		return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
 	}
 
+	/* ---------- Tempo real ---------- */
+
+	const listeners = [];
+
+	const live = {
+		socket: null,
+		connected: false,
+		status: 'connecting',
+		on(handler) {
+			listeners.push(handler);
+			return () => {
+				const index = listeners.indexOf(handler);
+				if (index >= 0) {
+					listeners.splice(index, 1);
+				}
+			};
+		},
+		onScopes(scopes, handler) {
+			const wanted = new Set(scopes);
+			return this.on((payload) => {
+				const received = (payload && payload.scopes) || [];
+				if (received.some((scope) => wanted.has(scope))) {
+					handler(payload);
+				}
+			});
+		},
+		/* O estado de conexao e interno: a interface nao exibe indicador permanente. */
+		setStatus(status) {
+			this.status = status;
+		},
+	};
+
+	function initLive() {
+		if (typeof window.io !== 'function') {
+			live.setStatus('offline');
+			return;
+		}
+		const socket = window.io({
+			transports: ['websocket', 'polling'],
+			reconnection: true,
+			reconnectionDelay: 600,
+			reconnectionDelayMax: 5000,
+		});
+		live.socket = socket;
+
+		socket.on('connect', () => {
+			live.connected = true;
+			live.setStatus('online');
+			listeners.forEach((handler) => {
+				try {
+					handler({ reason: 'reconnected', scopes: ['count', 'calc', 'history', 'reports'] });
+				} catch (error) {
+					console.error(error);
+				}
+			});
+		});
+
+		socket.on('disconnect', () => {
+			live.connected = false;
+			live.setStatus(navigator.onLine === false ? 'offline' : 'connecting');
+		});
+
+		socket.on('connect_error', () => {
+			live.setStatus(navigator.onLine === false ? 'offline' : 'connecting');
+		});
+
+		socket.on('state:changed', (payload) => {
+			listeners.forEach((handler) => {
+				try {
+					handler(payload || {});
+				} catch (error) {
+					console.error(error);
+				}
+			});
+		});
+	}
+
+	function updateConnectivity() {
+		const offline = navigator.onLine === false;
+		const banner = document.getElementById('offline-banner');
+		if (banner) {
+			banner.classList.toggle('d-none', !offline);
+		}
+		if (offline) {
+			live.setStatus('offline');
+		} else if (!live.connected) {
+			live.setStatus('connecting');
+		}
+	}
+
+	function registerServiceWorker() {
+		if (!('serviceWorker' in navigator) || !window.isSecureContext) {
+			return;
+		}
+		navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+			/* PWA opcional: a aplicacao continua funcionando online */
+		});
+	}
+
+	document.addEventListener('DOMContentLoaded', () => {
+		applyTheme(preferredTheme(), false);
+		initLive();
+		updateConnectivity();
+		window.addEventListener('online', updateConnectivity);
+		window.addEventListener('offline', updateConnectivity);
+		registerServiceWorker();
+	});
+
 	return {
 		STATUS,
+		THEMES,
 		api,
+		applyTheme,
 		capitalize,
+		currentTheme,
+		cycleTypeLabel,
 		debounce,
 		escapeHtml,
 		fmtPct,
@@ -211,6 +392,8 @@ window.App = (() => {
 		formatLongDate,
 		formatShortDate,
 		inputValue,
+		live,
+		preferredTheme,
 		rowClass,
 		statusMeta,
 		stepFor,

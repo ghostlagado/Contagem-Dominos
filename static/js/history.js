@@ -24,6 +24,12 @@
 			correctionForm.reset();
 		});
 		correctionForm.addEventListener('submit', submitCorrection);
+		App.live.onScopes(['history', 'reports'], () => {
+			loadList();
+			if (state.detail) {
+				refreshDetail();
+			}
+		});
 		loadList();
 	});
 
@@ -55,16 +61,23 @@
 
 	function cardHtml(closing) {
 		const hasAlerts = closing.waste_count > 0 || closing.surplus_count > 0;
+		const typeBadge = closing.type === 'weekly'
+			? '<span class="badge badge-soft-primary"><i class="bi bi-calendar-check me-1"></i>Semanal</span>'
+			: '<span class="badge badge-soft-secondary"><i class="bi bi-calendar-day me-1"></i>Diaria</span>';
 		return `
 			<div class="col-md-6 col-xl-4">
 				<div class="card h-100 shadow-sm history-card">
 					<div class="card-body">
 						<div class="d-flex justify-content-between align-items-start gap-2">
 							<div>
-								<div class="fs-5 fw-bold">${App.formatShortDate(closing.count_date)}</div>
-								<div class="small text-secondary text-capitalize">${App.formatLongDate(closing.count_date)}</div>
+								<div class="fs-5 fw-bold">${App.formatShortDate(closing.operational_date)}</div>
+								<div class="small text-secondary text-capitalize">${App.formatLongDate(closing.operational_date)}</div>
 							</div>
 							<span class="badge badge-soft-success"><i class="bi bi-lock-fill me-1"></i>Fechado</span>
+						</div>
+						<div class="d-flex flex-wrap gap-2 mt-2">
+							${typeBadge}
+							<span class="badge badge-soft-secondary">Fechamento #${closing.id}</span>
 						</div>
 						<div class="d-flex flex-wrap gap-2 mt-3">
 							<span class="badge badge-soft-secondary">${closing.products_count} produto(s)</span>
@@ -73,7 +86,10 @@
 							${hasAlerts ? '' : '<span class="badge badge-soft-success"><i class="bi bi-check-circle-fill me-1"></i>Sem alertas</span>'}
 						</div>
 						<div class="small text-secondary mt-3">
-							<i class="bi bi-clock me-1"></i>Finalizado em ${App.formatDateTime(closing.closed_at)}
+							<i class="bi bi-play-circle me-1"></i>Aberto em ${App.formatDateTime(closing.started_at)}
+						</div>
+						<div class="small text-secondary">
+							<i class="bi bi-clock me-1"></i>Finalizado em ${App.formatDateTime(closing.finished_at)}
 						</div>
 					</div>
 					<div class="card-footer bg-body d-flex gap-2">
@@ -111,11 +127,13 @@
 
 	function renderDetail() {
 		const closing = state.detail;
-		document.getElementById('detail-title').textContent = App.formatShortDate(closing.count_date);
+		document.getElementById('detail-title').textContent =
+			`${App.formatShortDate(closing.operational_date)} \u00b7 ${App.cycleTypeLabel(closing.type)} #${closing.id}`;
 		document.getElementById('detail-subtitle').textContent =
-			`Finalizado em ${App.formatDateTime(closing.closed_at)} \u00b7 ${closing.products_count} produto(s)`;
+			`Aberto em ${App.formatDateTime(closing.started_at)} \u00b7 Finalizado em ${App.formatDateTime(closing.finished_at)} \u00b7 ${closing.products_count} produto(s)`;
 
 		document.getElementById('detail-badges').innerHTML = `
+			<span class="badge badge-soft-success"><i class="bi bi-lock-fill me-1"></i>Fechado</span>
 			${closing.waste_count > 0 ? `<span class="badge badge-soft-danger"><i class="bi bi-exclamation-octagon-fill me-1"></i>${closing.waste_count} desperdicio(s)</span>` : ''}
 			${closing.surplus_count > 0 ? `<span class="badge badge-soft-warning"><i class="bi bi-arrow-up-circle-fill me-1"></i>${closing.surplus_count} sobra(s)</span>` : ''}
 		`;

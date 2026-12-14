@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+	<title>Sem conexao | Domino's Contagem</title>
+	<meta name="theme-color" content="#006491">
+	<style>
+		:root {
+			color-scheme: light dark;
+		}
+		* { box-sizing: border-box; }
+		body {
+			margin: 0;
+			min-height: 100vh;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			padding: 1.5rem;
+			font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+			background: #f2f6f9;
+			color: #1b2733;
+		}
+		.card {
+			width: min(100%, 460px);
+			background: #fff;
+			border: 1px solid #cfdae3;
+			border-top: 4px solid #006491;
+			border-radius: 14px;
+			padding: 2rem 1.5rem;
+			text-align: center;
+			box-shadow: 0 12px 32px rgba(16, 42, 61, 0.12);
+		}
+		img { width: 168px; height: auto; margin-bottom: 1rem; }
+		h1 { font-size: 1.35rem; margin: 0 0 0.6rem; }
+		p { margin: 0 0 1rem; line-height: 1.5; color: #4a5b6b; }
+		.note {
+			font-size: 0.85rem;
+			background: #fff4e5;
+			border: 1px solid #f0d3a4;
+			color: #6d4a00;
+			border-radius: 8px;
+			padding: 0.7rem;
+			margin-bottom: 1.2rem;
+		}
+		button {
+			border: 0;
+			border-radius: 8px;
+			background: #006491;
+			color: #fff;
+			padding: 0.7rem 1.2rem;
+			font-size: 1rem;
+			cursor: pointer;
+		}
+		button:hover { background: #004e73; }
+		@media (prefers-color-scheme: dark) {
+			body { background: #0f1419; color: #e8edf2; }
+			.card { background: #161d24; border-color: #2b3644; }
+			p { color: #aebbc7; }
+			.note { background: #2b2416; border-color: #5a4a24; color: #f4d08b; }
+		}
+	</style>
+</head>
+<body>
+	<main class="card">
+		<img src="/static/img/dominos-logo.png" alt="Domino's" width="168" height="107">
+		<h1>Sem conexao</h1>
+		<p>Nao foi possivel acessar a contagem agora. Os dados atuais nao sao exibidos offline para evitar informacoes desatualizadas.</p>
+		<div class="note">Reconecte a rede e tente novamente. A finalizacao do dia exige confirmacao do servidor.</div>
+		<button type="button" onclick="location.reload()">Tentar novamente</button>
+	</main>
+</body>
+</html>

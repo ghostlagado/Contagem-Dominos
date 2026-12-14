@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 
-{% block title %}Contagem diaria{% endblock %}
+{% block title %}Contagem Dominos{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
 	<div>
-		<h4 class="mb-1">Contagem diaria</h4>
+		<h4 class="mb-1">
+			Contagem Dominos
+			<span id="cycle-type-badge" class="badge badge-soft-primary align-middle ms-1 d-none"></span>
+		</h4>
 		<div class="text-secondary small">
 			<span id="date-info">Carregando...</span>
 			<span class="mx-1">&middot;</span>
@@ -15,20 +18,22 @@
 	<div class="d-flex align-items-center gap-2 flex-wrap">
 		<span id="progress-chip" class="badge badge-soft-secondary">--</span>
 		<span id="status-chip" class="badge badge-soft-secondary">--</span>
+		<button id="btn-open-cycle" class="btn btn-success d-none" type="button">
+			<i class="bi bi-unlock me-1"></i>Abrir contagem
+		</button>
 		<button id="btn-open-close" class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#closeModal" disabled>
-			<i class="bi bi-lock-fill me-1"></i>Finalizar dia
+			<i class="bi bi-lock-fill me-1"></i>Finalizar
 		</button>
 	</div>
 </div>
 
-<div id="closed-alert" class="alert alert-warning d-none flex-wrap align-items-center justify-content-between gap-2">
+<div id="closed-alert" class="alert alert-secondary d-none flex-wrap align-items-center justify-content-between gap-2">
 	<div>
-		<i class="bi bi-lock-fill me-1"></i>
-		<strong>Contagem finalizada.</strong>
-		Os dados foram registrados no historico e nao podem mais ser alterados.
+		<i class="bi bi-clock-history me-1"></i>
+		<span id="last-closing-text">Ultimo fechamento registrado.</span>
 	</div>
-	<div class="d-flex gap-2">
-		<a class="btn btn-sm btn-outline-dark" href="/historico">
+	<div class="d-flex gap-2 flex-wrap">
+		<a class="btn btn-sm btn-outline-secondary" href="/historico">
 			<i class="bi bi-clock-history me-1"></i>Historico
 		</a>
 		<a class="btn btn-sm btn-dark" id="report-link" href="/relatorios">
@@ -39,11 +44,27 @@
 
 <div id="weekly-note" class="alert alert-info py-2 small d-none"></div>
 
-<div class="row g-2 mb-3">
+<div id="no-cycle-card" class="card shadow-sm mb-3 d-none">
+	<div class="card-body text-center py-5">
+		<i class="bi bi-unlock display-5 text-primary d-block mb-3"></i>
+		<h5 class="mb-2">Nenhuma contagem aberta</h5>
+		<p class="text-secondary mb-3" id="no-cycle-hint">
+			Abra uma nova contagem para registrar as quantidades do ciclo atual.
+		</p>
+		<button class="btn btn-primary btn-lg js-open-cycle" type="button">
+			<i class="bi bi-play-fill me-1"></i>Abrir contagem
+		</button>
+		<div class="small text-secondary mt-3">
+			O fechamento anterior permanece imutavel no historico.
+		</div>
+	</div>
+</div>
+
+<div class="row g-2 mb-3" id="stats-row">
 	<div class="col-6 col-md-3">
 		<div class="card stat-card h-100">
 			<div class="card-body py-2">
-				<div class="small text-secondary">Produtos hoje</div>
+				<div class="small text-secondary">Produtos no ciclo</div>
 				<div class="fs-4 fw-bold" id="stat-total">0</div>
 			</div>
 		</div>
@@ -74,7 +95,7 @@
 	</div>
 </div>
 
-<div class="card shadow-sm">
+<div class="card shadow-sm d-none" id="count-card">
 	<div class="card-header bg-body d-flex flex-wrap gap-2 justify-content-between align-items-center">
 		<div class="input-group input-group-sm search-box">
 			<span class="input-group-text"><i class="bi bi-search"></i></span>
@@ -82,7 +103,7 @@
 		</div>
 		<div class="small text-secondary" id="tolerance-hint"></div>
 	</div>
-	<div class="table-responsive">
+	<div class="table-responsive d-none d-lg-block">
 		<table class="table table-hover align-middle mb-0 count-table" id="products-table">
 			<thead class="table-dark">
 				<tr>
@@ -106,8 +127,13 @@
 			</tbody>
 		</table>
 	</div>
+	<div id="products-cards" class="count-cards d-lg-none">
+		<div class="empty-state">
+			<span class="spinner-border spinner-border-sm me-2"></span>Carregando produtos...
+		</div>
+	</div>
 	<div class="card-footer small text-secondary" id="footer-hint">
-		Informe a quantidade principal e a gramagem (0 a 999 g) quando necessario. Pressione <kbd>Enter</kbd> para avancar; as alteracoes sao salvas automaticamente.
+		Informe a quantidade principal e, quando necessario, a gramagem sem limite (ex.: 1280 g = 1,280 KG). Pressione <kbd>Enter</kbd> para avancar; as alteracoes sao salvas automaticamente.
 	</div>
 </div>
 
@@ -116,25 +142,29 @@
 		<div class="modal-content border-danger">
 			<div class="modal-header bg-danger-subtle">
 				<h5 class="modal-title" id="closeModalLabel">
-					<i class="bi bi-exclamation-triangle-fill me-1"></i>Finalizar o dia?
+					<i class="bi bi-exclamation-triangle-fill me-1"></i>Finalizar a contagem?
 				</h5>
 				<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
 			</div>
 			<div class="modal-body">
+				<div class="alert alert-secondary py-2 small" id="close-cycle-info"></div>
 				<p class="mb-2">Ao confirmar esta operacao:</p>
 				<ul class="mb-3">
 					<li>A contagem sera encerrada.</li>
 					<li>Os dados serao registrados no historico.</li>
 					<li>Depois de finalizada, a contagem <strong>nao podera mais ser modificada</strong>.</li>
-					<li>O proximo ciclo de contagem sera preparado automaticamente.</li>
+					<li>O proximo ciclo de contagem podera ser aberto em seguida.</li>
 				</ul>
 				<div class="alert alert-warning py-2 mb-0 small d-none" id="close-pending-warning"></div>
+				<div class="alert alert-danger py-2 mb-0 small d-none" id="close-offline-warning">
+					<i class="bi bi-wifi-off me-1"></i>Sem conexao. Reconecte para confirmar o fechamento.
+				</div>
 			</div>
 			<div class="modal-footer">
 				<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
 				<button type="button" class="btn btn-danger" id="confirm-close" disabled>
 					<span class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
-					Sim, finalizar dia
+					Sim, finalizar
 				</button>
 			</div>
 		</div>

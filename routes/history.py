@@ -11,7 +11,7 @@ from utils.counting import (
 )
 from utils.db import db
 from utils.http import payload
-from utils.infos import BadRequest, Created, NotFound
+from utils.infos import BadRequest, Conflict, NotFound
 
 history_bp = Blueprint("Historico", __name__)
 
@@ -22,7 +22,15 @@ def _get_closing(closing_id):
 
 @history_bp.get("")
 def list_closings():
-    closings = Closing.query.order_by(Closing.count_date.desc()).all()
+    closings = (
+        Closing.query.filter_by(status="closed")
+        .order_by(
+            Closing.operational_date.desc(),
+            Closing.finished_at.desc(),
+            Closing.id.desc(),
+        )
+        .all()
+    )
     return jsonify([closing_summary(item) for item in closings]), 200
 
 
@@ -31,6 +39,8 @@ def detail(closing_id):
     closing = _get_closing(closing_id)
     if closing is None:
         return NotFound("Fechamento nao encontrado.")
+    if closing.status != "closed":
+        return Conflict("Este fechamento ainda esta aberto e nao pode ser consultado.")
     return jsonify(
         serialize_closing(closing, with_items=True, with_corrections=True)
     ), 200
