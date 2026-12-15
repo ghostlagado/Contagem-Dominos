@@ -1,10 +1,12 @@
 from routes import (
     calc,
     count,
+    dashboard,
     history,
     products,
     reports,
     settings,
+    stock,
 )
 
 bps = {
@@ -14,4 +16,6 @@ bps = {
     history.history_bp: "/history",
     reports.reports_bp: "/reports",
     settings.settings_bp: "/settings",
+    stock.stock_bp: "/stock",
+    dashboard.dashboard_bp: "/dashboard",
 }

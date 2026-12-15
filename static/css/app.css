@@ -900,6 +900,333 @@ html[data-theme="gradient"] .stat-card {
 	}
 }
 
+/* Tema natal: vermelho e verde equilibrados, decoracao discreta. */
+html[data-theme="christmas"] {
+	color-scheme: light;
+	--brand-primary: #146c43;
+	--brand-primary-dark: #0f5132;
+	--brand-primary-rgb: 20, 108, 67;
+	--brand-accent: #b02a37;
+	--brand-accent-dark: #8b1e29;
+	--brand-accent-rgb: 176, 42, 55;
+	--brand-gradient: linear-gradient(135deg, #146c43, #b02a37);
+	--navbar-background: linear-gradient(115deg, #0f5132 0%, #146c43 55%, #8b1e29 100%);
+	--navbar-border: #b02a37;
+	--dock-bg: rgba(255, 253, 248, 0.97);
+	--dock-fg: #35443a;
+	--dock-border: rgba(20, 108, 67, 0.2);
+	--dock-active: #146c43;
+	--dock-active-bg: rgba(176, 42, 55, 0.12);
+	--dock-active-fg: #8b1e29;
+	--outline-primary-text: #146c43;
+	--outline-primary-border: #8bbfa5;
+	--soft-primary-text: #0f5132;
+	--soft-primary-bg: rgba(20, 108, 67, 0.1);
+	--soft-primary-border: rgba(20, 108, 67, 0.32);
+	--alert-info-text: #0f5132;
+	--alert-info-bg: #e8f4ed;
+	--alert-info-border: #bfdccb;
+	--table-head-bg: #146c43;
+	--table-head-fg: #ffffff;
+	--focus-ring: rgba(20, 108, 67, 0.25);
+	--bs-primary: #146c43;
+	--bs-primary-rgb: 20, 108, 67;
+	--bs-link-color: #146c43;
+	--bs-link-hover-color: #0f5132;
+	--bs-danger: #b02a37;
+	--bs-danger-rgb: 176, 42, 55;
+	--bs-warning: #a65f00;
+	--bs-warning-rgb: 166, 95, 0;
+	--bs-body-bg: #f5f6f2;
+	--bs-body-color: #1c2721;
+	--bs-secondary-bg: #fffdf8;
+	--bs-tertiary-bg: #eaf0ea;
+	--bs-border-color: #d2ddd3;
+	--bs-secondary-color: rgba(28, 39, 33, 0.66);
+}
+
+html[data-theme="christmas"] .app-navbar {
+	position: relative;
+	border-bottom-color: transparent;
+	box-shadow: 0 2px 10px rgba(15, 81, 50, 0.18);
+}
+
+html[data-theme="christmas"] .app-navbar::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 3px;
+	background:
+		repeating-linear-gradient(
+			90deg,
+			#b02a37 0 18px,
+			#f6efe2 18px 26px,
+			#146c43 26px 44px,
+			#f6efe2 44px 52px
+		);
+	opacity: 0.95;
+	pointer-events: none;
+}
+
+html[data-theme="christmas"] .card {
+	border-color: #d8e3d8;
+	box-shadow: 0 0.35rem 1rem rgba(20, 74, 44, 0.08);
+}
+
+html[data-theme="christmas"] .btn-primary {
+	background: linear-gradient(180deg, #17804f, #146c43);
+	border-color: #0f5132;
+}
+
+/* Particulas sazonais: baixa densidade, sem bloquear interacao. */
+.theme-particles {
+	display: none;
+	position: fixed;
+	inset: 0;
+	z-index: 900;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+html[data-theme="christmas"] .theme-particles {
+	display: block;
+}
+
+.theme-particle {
+	position: absolute;
+	top: -8vh;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.9);
+	box-shadow: 0 0 6px rgba(176, 42, 55, 0.25);
+	animation-name: dominos-snowfall;
+	animation-timing-function: linear;
+	animation-iteration-count: infinite;
+	pointer-events: none;
+	user-select: none;
+	color: rgba(176, 42, 55, 0.55);
+	font-size: 0.7rem;
+	line-height: 1;
+	text-align: center;
+}
+
+.theme-particle.is-flake {
+	width: auto !important;
+	height: auto !important;
+	background: transparent;
+	box-shadow: none;
+}
+
+@keyframes dominos-snowfall {
+	0% {
+		transform: translate3d(0, 0, 0);
+		opacity: 0;
+	}
+	12% {
+		opacity: 0.55;
+	}
+	88% {
+		opacity: 0.4;
+	}
+	100% {
+		transform: translate3d(22px, 112vh, 0);
+		opacity: 0;
+	}
+}
+
+.theme-swatch.christmas {
+	background: linear-gradient(135deg, #146c43 58%, #b02a37 58%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.theme-particle {
+		animation: none !important;
+		display: none;
+	}
+
+	html[data-theme="christmas"] .theme-particles {
+		display: none;
+	}
+}
+
+/* Dashboard e graficos SVG. */
+.dashboard-metric {
+	border-left: 3px solid var(--brand-primary);
+}
+
+.dashboard-metric.metric-expected {
+	border-left-color: #6c7f8b;
+}
+
+.dashboard-metric.metric-real {
+	border-left-color: var(--brand-primary);
+}
+
+.dashboard-metric.metric-surplus {
+	border-left-color: var(--accent-surplus);
+}
+
+.dashboard-metric.metric-waste {
+	border-left-color: var(--accent-waste);
+}
+
+.dashboard-metric .metric-icon {
+	color: var(--brand-primary);
+	font-size: 1.1rem;
+	opacity: 0.8;
+}
+
+.dashboard-metric.metric-surplus .metric-icon {
+	color: var(--accent-surplus);
+}
+
+.dashboard-metric.metric-waste .metric-icon {
+	color: var(--accent-waste);
+}
+
+.metric-value {
+	font-size: 1.35rem;
+	font-weight: 700;
+	line-height: 1.15;
+}
+
+.chart-empty {
+	min-height: 150px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	padding: 1rem;
+	border: 1px dashed var(--bs-border-color);
+	border-radius: 0.75rem;
+}
+
+.chart-svg {
+	width: 100%;
+	height: auto;
+	display: block;
+}
+
+.chart-grid-line {
+	stroke: var(--bs-border-color);
+	stroke-width: 1;
+	stroke-dasharray: 3 4;
+}
+
+.chart-label {
+	fill: var(--bs-secondary-color);
+	font-size: 10px;
+}
+
+.chart-line {
+	fill: none;
+	stroke: var(--brand-primary);
+	stroke-width: 2.5;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+}
+
+.chart-area {
+	fill: var(--brand-primary);
+	opacity: 0.12;
+}
+
+.chart-dot {
+	fill: var(--brand-primary);
+	stroke: var(--bs-body-bg);
+	stroke-width: 2;
+}
+
+.chart-bar {
+	fill: var(--brand-accent);
+	opacity: 0.85;
+}
+
+.kpi-row {
+	margin-bottom: 1rem;
+}
+
+.kpi-track {
+	height: 14px;
+	border-radius: 999px;
+	background: var(--bs-tertiary-bg);
+	overflow: hidden;
+}
+
+.kpi-fill {
+	height: 100%;
+	border-radius: 999px;
+	transition: width 0.3s ease;
+}
+
+.kpi-expected {
+	background: #6c7f8b;
+}
+
+.kpi-real {
+	background: var(--brand-primary);
+}
+
+.hbar-chart {
+	display: flex;
+	flex-direction: column;
+	gap: 0.7rem;
+}
+
+.hbar-track,
+.hbar-stack {
+	display: flex;
+	height: 10px;
+	margin-top: 0.25rem;
+	border-radius: 999px;
+	background: var(--bs-tertiary-bg);
+	overflow: hidden;
+}
+
+.hbar-fill {
+	height: 100%;
+	border-radius: 999px;
+}
+
+.hbar-fill.bar-waste {
+	background: var(--accent-waste);
+}
+
+.hbar-fill.bar-surplus {
+	background: var(--accent-surplus);
+}
+
+.hbar-surplus {
+	height: 100%;
+	background: var(--accent-surplus);
+}
+
+.hbar-waste {
+	height: 100%;
+	background: var(--accent-waste);
+}
+
+/* Ajustes do dock para 8 itens em telas estreitas. */
+@media (max-width: 575.98px) {
+	.mobile-dock {
+		gap: 0.05rem;
+		padding: 0.25rem;
+	}
+
+	.dock-item {
+		flex: 1 1 0;
+		min-width: 0;
+		padding: 0.3rem 0.02rem;
+		font-size: clamp(0.44rem, 2vw, 0.54rem);
+		letter-spacing: -0.03em;
+	}
+
+	.dock-item i {
+		font-size: 1.05rem;
+	}
+}
+
 @media print {
 	.navbar,
 	.no-print,

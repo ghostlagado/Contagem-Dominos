@@ -1,5 +1,10 @@
 from flask import Blueprint, jsonify
 
+from services.consumption import (
+    DEFAULT_PCT,
+    get_default_pct,
+    save_default_pct,
+)
 from utils.counting import (
     CUTOFF_KEY,
     DEFAULT_TOLERANCE,
@@ -31,6 +36,8 @@ def get():
         "defaults": DEFAULT_TOLERANCE,
         "units": list(UNITS),
         "cutoff": _cutoff_text(),
+        "default_pct": get_default_pct(),
+        "default_pct_default": DEFAULT_PCT,
     }), 200
 
 
@@ -72,6 +79,17 @@ def update():
                 return BadRequest("Percentual de tolerancia muito alto.")
             current[unit][field] = round(number, 3)
 
+    if "default_pct" in data:
+        try:
+            default_pct = float(str(data.get("default_pct")).replace(",", "."))
+        except (TypeError, ValueError):
+            return BadRequest("Percentual padrao de consumo invalido.")
+        if default_pct < 0:
+            return BadRequest("O percentual padrao nao pode ser negativo.")
+        if default_pct > 1000:
+            return BadRequest("Percentual padrao muito alto.")
+        save_default_pct(round(default_pct, 3))
+
     save_tolerance(current)
     db.session.commit()
 
@@ -81,4 +99,5 @@ def update():
         "status": "Success",
         "tolerance": current,
         "cutoff": _cutoff_text(),
+        "default_pct": get_default_pct(),
     }), 200

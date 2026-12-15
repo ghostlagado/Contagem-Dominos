@@ -27,6 +27,10 @@
 	const closedAlert = document.getElementById('closed-alert');
 	const reportLink = document.getElementById('report-link');
 	const weeklyNote = document.getElementById('weekly-note');
+	const ordersCard = document.getElementById('orders-card');
+	const ordersInput = document.getElementById('orders-quantity');
+	const ordersSave = document.getElementById('orders-save');
+	const ordersHint = document.getElementById('orders-hint');
 	const toast = App.toast;
 
 	let closeModal = null;
@@ -48,7 +52,14 @@
 			}
 		});
 		document.getElementById('closeModal').addEventListener('show.bs.modal', updateCloseState);
-		App.live.onScopes(['count', 'calc'], scheduleLiveLoad);
+		ordersSave.addEventListener('click', saveOrders);
+		ordersInput.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter') {
+				event.preventDefault();
+				saveOrders();
+			}
+		});
+		App.live.onScopes(['count', 'calc', 'stock'], scheduleLiveLoad);
 		load();
 	});
 
@@ -87,6 +98,7 @@
 
 		renderHeader();
 		renderStats();
+		renderOrders();
 		renderProducts(false, preserve ? unsaved : new Map());
 		updateCloseState();
 
@@ -157,6 +169,9 @@
 		noCycleCard.classList.toggle('d-none', Boolean(cycle));
 		countCard.classList.toggle('d-none', !cycle);
 		statsRow.classList.toggle('d-none', !cycle);
+		if (ordersCard) {
+			ordersCard.classList.toggle('d-none', !cycle);
+		}
 		btnOpenCycle.classList.toggle('d-none', Boolean(cycle));
 		btnOpenClose.classList.toggle('d-none', !cycle);
 
@@ -237,6 +252,66 @@
 		weeklyNote.innerHTML = `<i class="bi bi-calendar-week me-1"></i>${message}`;
 		weeklyNote.classList.remove('d-none');
 		weeklyNote.classList.add('d-flex');
+	}
+
+	function renderOrders() {
+		const data = state.data;
+		if (!data) {
+			return;
+		}
+		if (document.activeElement !== ordersInput) {
+			ordersInput.value = App.inputValue(data.orders_quantity);
+		}
+		ordersInput.disabled = !state.cycle;
+		ordersSave.disabled = !state.cycle;
+		const defaultPct = data.default_pct ?? 20;
+		if (data.orders_quantity !== null && data.orders_quantity !== undefined) {
+			ordersHint.innerHTML =
+				`<i class="bi bi-check-circle me-1"></i>${data.orders_quantity} pedido(s) informados: consumo esperado usa a referencia por pedido de cada produto, quando cadastrada.`;
+		} else {
+			ordersHint.innerHTML =
+				`<i class="bi bi-percent me-1"></i>Sem pedidos informados: a analise usa o percentual sistemico de ${App.fmtPct(defaultPct)}.`;
+		}
+	}
+
+	async function saveOrders() {
+		if (!state.cycle) {
+			return;
+		}
+		const raw = ordersInput.value.trim();
+		let orders = null;
+		if (raw !== '') {
+			orders = Number(raw);
+			if (!Number.isFinite(orders) || orders < 0 || !Number.isInteger(orders)) {
+				toast('Informe a quantidade de pedidos como numero inteiro nao negativo.', 'warning');
+				ordersInput.classList.add('is-invalid');
+				return;
+			}
+		}
+		ordersInput.classList.remove('is-invalid');
+		ordersSave.disabled = true;
+		ordersSave.querySelector('.spinner-border').classList.remove('d-none');
+		const result = await App.api('/count/orders', {
+			method: 'POST',
+			body: { orders },
+		});
+		ordersSave.querySelector('.spinner-border').classList.add('d-none');
+		ordersSave.disabled = false;
+		if (!result.ok) {
+			toast(result.message || 'Nao foi possivel registrar os pedidos.', result.status === 409 ? 'warning' : 'danger');
+			return;
+		}
+		await load({ silent: true, preserve: true });
+		toast('Quantidade de pedidos registrada.', 'success');
+	}
+
+	function availabilityHtml(product) {
+		const entries = Number(product.entries_quantity || 0);
+		const base = App.fmtQty(product.od_quantity);
+		if (entries > 0) {
+			return `<span>${base}</span><div class="small text-primary">+ ${App.fmtQty(entries)} entrada(s) = disponivel ${App.fmtQty(product.available_quantity)}</div>`;
+		}
+		return base;
 	}
 
 	function renderToleranceHint() {
@@ -378,7 +453,7 @@
 				<td class="text-center unit-cell" data-label="Un.">
 					<span class="badge unit-badge">${product.unit}</span>
 				</td>
-				<td class="text-end num text-secondary" data-label="Anterior">${App.fmtQty(product.od_quantity)}</td>
+				<td class="text-end num text-secondary availability-cell" data-label="Anterior">${availabilityHtml(product)}</td>
 				<td data-label="KG/UN">
 					<div class="input-group input-group-sm qty-group">
 						${fieldInput(product, 'quantity', '', unsaved)}
@@ -415,7 +490,7 @@
 				</div>
 				<div class="product-card__prev">
 					<span>Quantidade anterior</span>
-					<strong class="num">${App.fmtQty(product.od_quantity)} ${product.unit}</strong>
+					<strong class="num availability-cell">${availabilityHtml(product)} ${product.unit}</strong>
 				</div>
 				<div class="product-card__fields">
 					<div>
@@ -620,6 +695,12 @@
 				const alert = node.querySelector('.alert-cell');
 				if (alert) {
 					alert.innerHTML = App.variationBadge(product.variation);
+				}
+				const availability = node.querySelector('.availability-cell');
+				if (availability) {
+					availability.innerHTML = node.classList.contains('product-card__prev')
+						? `${availabilityHtml(product)} ${product.unit}`
+						: availabilityHtml(product);
 				}
 
 				const quantityInput = node.querySelector('.qty-input');

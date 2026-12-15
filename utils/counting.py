@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from sqlalchemy import update
 
+from services.consumption import get_default_pct
 from utils.db import db
 
 UNITS = ("KG", "UN")
@@ -296,7 +297,7 @@ def iso(value):
     return value.isoformat()
 
 
-def serialize_product(product, day=None, tolerance=None):
+def serialize_product(product, day=None, tolerance=None, analysis=None):
     day = day or current_count_date()
     consolidated = consolidated_quantity(
         product.quantity, product.grams, product.unit
@@ -304,11 +305,13 @@ def serialize_product(product, day=None, tolerance=None):
     variation = classify(
         product.od_quantity, consolidated, product.unit, tolerance
     )
-    return {
+    data = {
         "id": product.id,
         "name": product.name,
         "unit": product.unit,
         "repeat": product.repeat,
+        "category": product.category,
+        "consumption_per_order": product.consumption_per_order,
         "quantity": product.quantity,
         "grams": product.grams,
         "consolidated": consolidated,
@@ -318,6 +321,23 @@ def serialize_product(product, day=None, tolerance=None):
         "due_today": is_due(product.repeat, day),
         "variation": variation,
     }
+    if analysis:
+        data.update({
+            "variation": analysis["variation"],
+            "entries_quantity": analysis["entries_quantity"],
+            "available_quantity": analysis["available_quantity"],
+            "real_consumption": analysis["real_consumption"],
+            "expected_consumption": analysis["expected_consumption"],
+            "orders_quantity": analysis["orders_quantity"],
+            "consumption_reference": analysis["consumption_reference"],
+            "consumption_source": analysis["consumption_source"],
+            "deviation_abs": analysis["deviation_abs"],
+            "deviation_pct": analysis["deviation_pct"],
+            "surplus_estimated": analysis["surplus_estimated"],
+            "waste_estimated": analysis["waste_estimated"],
+            "default_pct": analysis["default_pct"],
+        })
+    return data
 
 
 def serialize_cycle(cycle, with_tolerance=True):
@@ -331,6 +351,9 @@ def serialize_cycle(cycle, with_tolerance=True):
         "products_count": cycle.products_count,
         "waste_count": cycle.waste_count,
         "surplus_count": cycle.surplus_count,
+        "orders_quantity": cycle.orders_quantity,
+        "default_pct": cycle.default_pct,
+        "entries_count": cycle.entries_count,
     }
     if with_tolerance:
         try:
@@ -362,6 +385,17 @@ def serialize_item(item):
         "difference": item.difference,
         "difference_pct": item.difference_pct,
         "classification": item.classification,
+        "entries_quantity": item.entries_quantity,
+        "available_quantity": item.available_quantity,
+        "orders_quantity": item.orders_quantity,
+        "consumption_reference": item.consumption_reference,
+        "expected_consumption": item.expected_consumption,
+        "real_consumption": item.real_consumption,
+        "consumption_source": item.consumption_source,
+        "deviation_abs": item.deviation_abs,
+        "deviation_pct": item.deviation_pct,
+        "surplus_estimated": item.surplus_estimated,
+        "waste_estimated": item.waste_estimated,
     }
 
 
@@ -433,6 +467,18 @@ def open_cycle(requested_type=None):
     )
     db.session.add(cycle)
     try:
+        db.session.flush()
+        # Entradas registradas antes da abertura do ciclo passam a integrar o ciclo do dia
+        from models.stock import StockEntry
+
+        db.session.execute(
+            update(StockEntry)
+            .where(
+                StockEntry.closing_id.is_(None),
+                StockEntry.operational_date == day,
+            )
+            .values(closing_id=cycle.id)
+        )
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
@@ -487,27 +533,44 @@ def close_cycle():
 
         tolerance = cycle_tolerance(cycle)
 
+        from models.stock import StockEntry
+        from services.consumption import ConsumptionAnalysisService
+        from services.inventory import InventoryService
+
+        inventory = InventoryService(cycle)
+        entries_map = inventory.entries_map()
+        orders = inventory.orders_quantity()
+        default_pct = get_default_pct()
+        analysis_service = ConsumptionAnalysisService(default_pct)
+        entries_count = StockEntry.query.filter_by(closing_id=cycle.id).count()
+
         variations = []
         for product in products:
             consolidated = consolidated_quantity(
                 product.quantity, product.grams, product.unit
             )
-            variations.append((
-                product,
+            entries = entries_map.get(product.id, 0.0)
+            analysis = analysis_service.analyze(
+                product.od_quantity,
+                entries,
                 consolidated,
-                classify(
-                    product.od_quantity, consolidated, product.unit, tolerance
-                ),
-            ))
+                orders_quantity=orders,
+                consumption_reference=product.consumption_per_order,
+            )
+            variation = classify(
+                analysis["baseline"], consolidated, product.unit, tolerance
+            )
+            analysis["variation"] = variation
+            variations.append((product, consolidated, analysis))
         waste_count = sum(
             1
-            for _, _, variation in variations
-            if variation["status"] == "waste"
+            for _, _, analysis in variations
+            if analysis["variation"]["status"] == "waste"
         )
         surplus_count = sum(
             1
-            for _, _, variation in variations
-            if variation["status"] == "surplus"
+            for _, _, analysis in variations
+            if analysis["variation"]["status"] == "surplus"
         )
 
         finished_at = datetime.now(timezone.utc)
@@ -520,6 +583,9 @@ def close_cycle():
                 products_count=len(products),
                 waste_count=waste_count,
                 surplus_count=surplus_count,
+                orders_quantity=orders,
+                default_pct=default_pct,
+                entries_count=entries_count,
             )
         )
         if transition.rowcount != 1:
@@ -528,7 +594,8 @@ def close_cycle():
                 "Este fechamento ja foi finalizado por outra operacao.", 409
             )
 
-        for product, consolidated, variation in variations:
+        for product, consolidated, analysis in variations:
+            variation = analysis["variation"]
             db.session.add(
                 ClosingItem(
                     closing_id=cycle.id,
@@ -543,6 +610,17 @@ def close_cycle():
                     difference=variation["diff"],
                     difference_pct=variation["pct"],
                     classification=variation["status"],
+                    entries_quantity=analysis["entries_quantity"],
+                    available_quantity=analysis["available_quantity"],
+                    orders_quantity=analysis["orders_quantity"],
+                    consumption_reference=analysis["consumption_reference"],
+                    expected_consumption=analysis["expected_consumption"],
+                    real_consumption=analysis["real_consumption"],
+                    consumption_source=analysis["consumption_source"],
+                    deviation_abs=analysis["deviation_abs"],
+                    deviation_pct=analysis["deviation_pct"],
+                    surplus_estimated=analysis["surplus_estimated"],
+                    waste_estimated=analysis["waste_estimated"],
                 )
             )
 

@@ -8,6 +8,7 @@
 
 	const select = document.getElementById('closing-select');
 	const exportLink = document.getElementById('export-csv');
+	const exportPulseLink = document.getElementById('export-pulse-csv');
 	const printButton = document.getElementById('print-report');
 	const emptyBox = document.getElementById('report-empty');
 	const reportCard = document.getElementById('report-card');
@@ -53,6 +54,8 @@
 			select.innerHTML = '<option value="">Nenhum fechamento</option>';
 			exportLink.classList.add('disabled');
 			exportLink.setAttribute('aria-disabled', 'true');
+			exportPulseLink.classList.add('disabled');
+			exportPulseLink.setAttribute('aria-disabled', 'true');
 			printButton.disabled = true;
 			setEmpty('Nenhum fechamento registrado. Finalize uma contagem para gerar o relatorio.');
 			return;
@@ -79,6 +82,9 @@
 		exportLink.classList.remove('disabled');
 		exportLink.removeAttribute('aria-disabled');
 		exportLink.href = `/reports/${id}/csv`;
+		exportPulseLink.classList.remove('disabled');
+		exportPulseLink.removeAttribute('aria-disabled');
+		exportPulseLink.href = `/reports/${id}/pulse.csv`;
 		printButton.disabled = true;
 
 		const result = await App.api(`/reports/${id}`);

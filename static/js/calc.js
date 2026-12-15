@@ -7,7 +7,7 @@
 		closed: false,
 		selected: null,
 		activeIndex: -1,
-		mode: 'add',
+		mode: 'set',
 	};
 
 	const calc = {
@@ -445,7 +445,7 @@
 	}
 
 	function setMode(mode) {
-		state.mode = mode === 'subtract' ? 'subtract' : 'add';
+		state.mode = ['set', 'add', 'subtract'].includes(mode) ? mode : 'set';
 		document.querySelectorAll('[data-apply-mode]').forEach((button) => {
 			const active = button.dataset.applyMode === state.mode;
 			button.classList.toggle('active', active);
@@ -467,9 +467,12 @@
 			return null;
 		}
 		const result = Math.round(currentNumber() * 1000) / 1000;
-		const value = state.mode === 'subtract'
-			? baseQuantity() - result
-			: baseQuantity() + result;
+		let value = result;
+		if (state.mode === 'subtract') {
+			value = baseQuantity() - result;
+		} else if (state.mode === 'add') {
+			value = baseQuantity() + result;
+		}
 		return Math.round(value * 1000) / 1000;
 	}
 
@@ -491,14 +494,20 @@
 				`(atual ${App.fmtQty(baseQuantity())} ${state.selected.unit}). Ajuste o calculo ou use Adicionar.`;
 		} else if (computed !== null) {
 			const result = Math.round(currentNumber() * 1000) / 1000;
-			const symbol = state.mode === 'subtract' ? '\u2212' : '+';
 			const gramsNote = state.selected.grams !== null && state.selected.grams !== undefined
 				? ' A gramagem lancada sera mantida.'
 				: '';
-			applyHint.innerHTML =
-				`${App.fmtQty(baseQuantity())} ${symbol} ${App.fmtQty(result)} = ` +
-				`<strong>${App.fmtQty(computed)} ${state.selected.unit}</strong> em ` +
-				`${App.escapeHtml(state.selected.name)}.${gramsNote}`;
+			if (state.mode === 'set') {
+				applyHint.innerHTML =
+					`Definir <strong>${App.fmtQty(computed)} ${state.selected.unit}</strong> em ` +
+					`${App.escapeHtml(state.selected.name)} (atual ${App.fmtQty(baseQuantity())}).${gramsNote}`;
+			} else {
+				const symbol = state.mode === 'subtract' ? '\u2212' : '+';
+				applyHint.innerHTML =
+					`${App.fmtQty(baseQuantity())} ${symbol} ${App.fmtQty(result)} = ` +
+					`<strong>${App.fmtQty(computed)} ${state.selected.unit}</strong> em ` +
+					`${App.escapeHtml(state.selected.name)}.${gramsNote}`;
+			}
 		}
 	}
 
@@ -552,13 +561,21 @@
 		updateSelectedInfo();
 		updateApplyState();
 
-		const symbol = mode === 'subtract' ? '\u2212' : '+';
-		const verb = mode === 'subtract' ? 'Subtraido' : 'Adicionado';
-		App.toast(
-			`${verb} ${App.fmtQty(result)} ${state.selected.unit}: ` +
-			`${App.fmtQty(previous)} ${symbol} ${App.fmtQty(result)} = ` +
-			`${App.fmtQty(computed)} ${state.selected.unit} em ${state.selected.name}.`,
-			'success'
-		);
+		if (mode === 'set') {
+			App.toast(
+				`Quantidade de ${state.selected.name} definida como ` +
+				`${App.fmtQty(computed)} ${state.selected.unit}.`,
+				'success'
+			);
+		} else {
+			const symbol = mode === 'subtract' ? '\u2212' : '+';
+			const verb = mode === 'subtract' ? 'Subtraido' : 'Adicionado';
+			App.toast(
+				`${verb} ${App.fmtQty(result)} ${state.selected.unit}: ` +
+				`${App.fmtQty(previous)} ${symbol} ${App.fmtQty(result)} = ` +
+				`${App.fmtQty(computed)} ${state.selected.unit} em ${state.selected.name}.`,
+				'success'
+			);
+		}
 	}
 })();

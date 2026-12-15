@@ -6,6 +6,13 @@ window.App = (() => {
 		blue: { label: "Domino's Blue", bs: 'light', color: '#006491' },
 		red: { label: "Domino's Red", bs: 'light', color: '#c8102e' },
 		gradient: { label: "Domino's Gradient", bs: 'light', color: '#006491' },
+		christmas: {
+			label: "Natal Domino's",
+			bs: 'light',
+			color: '#0f6b3f',
+			seasonal: true,
+			particles: true,
+		},
 		dark: { label: "Domino's Dark", bs: 'dark', color: '#0f1419' },
 	};
 	const STATUS = {
@@ -79,6 +86,44 @@ window.App = (() => {
 		return normalizeTheme(document.documentElement.getAttribute('data-theme'));
 	}
 
+	function prefersReducedMotion() {
+		return window.matchMedia
+			&& window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	}
+
+	/* Particulas sazonais: poucos elementos, sem captura de ponteiro e sem animacao com movimento reduzido. */
+	function syncThemeParticles(theme) {
+		const container = document.getElementById('theme-particles');
+		if (!container) {
+			return;
+		}
+		const meta = THEMES[theme] || THEMES.blue;
+		if (!meta.particles || prefersReducedMotion()) {
+			container.innerHTML = '';
+			container.classList.remove('is-active');
+			return;
+		}
+		if (container.classList.contains('is-active')) {
+			return;
+		}
+		const total = 18;
+		const flakes = [];
+		for (let index = 0; index < total; index += 1) {
+			const left = Math.round((index * 100) / total + (index % 3) * 1.7);
+			const size = 7 + (index % 4) * 2;
+			const delay = ((index * 1.9) % 14).toFixed(2);
+			const duration = (15 + (index % 5) * 3.5).toFixed(2);
+			const opacity = (0.28 + (index % 3) * 0.12).toFixed(2);
+			const glyph = index % 4 === 0 ? '&#10052;' : '';
+			flakes.push(
+				`<span class="theme-particle" style="left:${left}%;width:${size}px;height:${size}px;` +
+				`animation-delay:-${delay}s;animation-duration:${duration}s;opacity:${opacity};">${glyph}</span>`
+			);
+		}
+		container.innerHTML = flakes.join('');
+		container.classList.add('is-active');
+	}
+
 	/** Aplica o tema, persiste no dispositivo e atualiza a cor da barra do navegador. */
 	function applyTheme(theme, persist = true) {
 		const value = normalizeTheme(theme);
@@ -90,6 +135,7 @@ window.App = (() => {
 		if (themeColor) {
 			themeColor.setAttribute('content', meta.color);
 		}
+		syncThemeParticles(value);
 		if (persist) {
 			storageSet(THEME_KEY, value);
 		}
@@ -318,7 +364,7 @@ window.App = (() => {
 			live.setStatus('online');
 			listeners.forEach((handler) => {
 				try {
-					handler({ reason: 'reconnected', scopes: ['count', 'calc', 'history', 'reports'] });
+					handler({ reason: 'reconnected', scopes: ['count', 'calc', 'history', 'reports', 'stock', 'dashboard'] });
 				} catch (error) {
 					console.error(error);
 				}
@@ -369,6 +415,13 @@ window.App = (() => {
 
 	document.addEventListener('DOMContentLoaded', () => {
 		applyTheme(preferredTheme(), false);
+		if (window.matchMedia) {
+			const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+			const onChange = () => syncThemeParticles(currentTheme());
+			if (media.addEventListener) {
+				media.addEventListener('change', onChange);
+			}
+		}
 		initLive();
 		updateConnectivity();
 		window.addEventListener('online', updateConnectivity);

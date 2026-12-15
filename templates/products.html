@@ -27,6 +27,8 @@
 					<th scope="col">Produto</th>
 					<th scope="col" class="text-center">Unidade</th>
 					<th scope="col" class="text-center">Frequencia</th>
+					<th scope="col">Categoria</th>
+					<th scope="col" class="text-end">Ref. por pedido</th>
 					<th scope="col" class="text-end">Anterior</th>
 					<th scope="col" class="text-end">Atual (KG/UN)</th>
 					<th scope="col" class="text-end">Atualizado em</th>
@@ -35,7 +37,7 @@
 			</thead>
 			<tbody id="products-body">
 				<tr>
-					<td colspan="7">
+					<td colspan="9">
 						<div class="empty-state">
 							<span class="spinner-border spinner-border-sm me-2"></span>Carregando produtos...
 						</div>
@@ -79,6 +81,18 @@
 								<option value="daily">Diaria</option>
 								<option value="weekly">Semanal (domingos)</option>
 							</select>
+						</div>
+					</div>
+
+					<div class="row g-3 mt-1">
+						<div class="col-6">
+							<label for="product-category" class="form-label">Categoria <span class="text-secondary small">(opcional)</span></label>
+							<input id="product-category" class="form-control" type="text" maxlength="60" placeholder="Ex: Queijos">
+						</div>
+						<div class="col-6">
+							<label for="product-consumption" class="form-label">Consumo por pedido <span class="text-secondary small">(opcional)</span></label>
+							<input id="product-consumption" class="form-control" type="number" min="0" step="0.001" placeholder="Ex: 0.150">
+							<div class="form-text">Na unidade do produto (KG ou UN).</div>
 						</div>
 					</div>
 

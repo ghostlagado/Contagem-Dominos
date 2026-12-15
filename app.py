@@ -8,7 +8,15 @@ from pathlib import Path
 from flask import Flask, render_template, send_from_directory
 from sqlalchemy import text
 
-from models import Closing, ClosingItem, Correction, Product, Setting  # noqa: F401
+from models import (  # noqa: F401
+    Closing,
+    ClosingItem,
+    Correction,
+    OrderVolume,
+    Product,
+    Setting,
+    StockEntry,
+)
 from utils.blueprints import bps
 from utils.db import db
 from utils.socket import socket
@@ -26,6 +34,8 @@ TRIGGER_RESETS = (
     "DROP TRIGGER IF EXISTS closing_block_delete",
     "DROP TRIGGER IF EXISTS closing_item_block_update",
     "DROP TRIGGER IF EXISTS closing_item_block_delete",
+    "DROP TRIGGER IF EXISTS stock_entry_block_update",
+    "DROP TRIGGER IF EXISTS stock_entry_block_delete",
 )
 
 IMMUTABLE_TRIGGERS = (
@@ -51,6 +61,29 @@ IMMUTABLE_TRIGGERS = (
     BEFORE DELETE ON closing_item
     BEGIN SELECT RAISE(ABORT, 'Item de fechamento imutavel'); END
     """,
+    # Movimentacoes de estoque sao imutaveis; so o vinculo inicial com o ciclo e permitido
+    """
+    CREATE TRIGGER IF NOT EXISTS stock_entry_block_delete
+    BEFORE DELETE ON stock_entry
+    BEGIN SELECT RAISE(ABORT, 'Movimentacao de estoque imutavel'); END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS stock_entry_block_update
+    BEFORE UPDATE ON stock_entry
+    WHEN OLD.closing_id IS NOT NULL
+        OR NEW.product_id != OLD.product_id
+        OR NEW.product_name != OLD.product_name
+        OR NEW.quantity != OLD.quantity
+        OR NEW.unit != OLD.unit
+        OR NEW.entered_quantity != OLD.entered_quantity
+        OR NEW.entered_unit != OLD.entered_unit
+        OR COALESCE(NEW.note, '') != COALESCE(OLD.note, '')
+        OR COALESCE(NEW.actor, '') != COALESCE(OLD.actor, '')
+        OR NEW.occurred_at != OLD.occurred_at
+        OR NEW.operational_date != OLD.operational_date
+        OR NEW.created_at != OLD.created_at
+    BEGIN SELECT RAISE(ABORT, 'Movimentacao de estoque imutavel'); END
+    """,
 )
 
 
@@ -67,6 +100,82 @@ MIGRATIONS = (
         "consolidated",
         "ALTER TABLE closing_item ADD COLUMN consolidated FLOAT",
     ),
+    ("product", "category", "ALTER TABLE product ADD COLUMN category VARCHAR(60)"),
+    (
+        "product",
+        "consumption_per_order",
+        "ALTER TABLE product ADD COLUMN consumption_per_order FLOAT",
+    ),
+    (
+        "closing",
+        "orders_quantity",
+        "ALTER TABLE closing ADD COLUMN orders_quantity INTEGER",
+    ),
+    (
+        "closing",
+        "default_pct",
+        "ALTER TABLE closing ADD COLUMN default_pct FLOAT",
+    ),
+    (
+        "closing",
+        "entries_count",
+        "ALTER TABLE closing ADD COLUMN entries_count INTEGER",
+    ),
+    (
+        "closing_item",
+        "entries_quantity",
+        "ALTER TABLE closing_item ADD COLUMN entries_quantity FLOAT",
+    ),
+    (
+        "closing_item",
+        "available_quantity",
+        "ALTER TABLE closing_item ADD COLUMN available_quantity FLOAT",
+    ),
+    (
+        "closing_item",
+        "orders_quantity",
+        "ALTER TABLE closing_item ADD COLUMN orders_quantity INTEGER",
+    ),
+    (
+        "closing_item",
+        "consumption_reference",
+        "ALTER TABLE closing_item ADD COLUMN consumption_reference FLOAT",
+    ),
+    (
+        "closing_item",
+        "expected_consumption",
+        "ALTER TABLE closing_item ADD COLUMN expected_consumption FLOAT",
+    ),
+    (
+        "closing_item",
+        "real_consumption",
+        "ALTER TABLE closing_item ADD COLUMN real_consumption FLOAT",
+    ),
+    (
+        "closing_item",
+        "consumption_source",
+        "ALTER TABLE closing_item ADD COLUMN consumption_source VARCHAR(24)",
+    ),
+    (
+        "closing_item",
+        "deviation_abs",
+        "ALTER TABLE closing_item ADD COLUMN deviation_abs FLOAT",
+    ),
+    (
+        "closing_item",
+        "deviation_pct",
+        "ALTER TABLE closing_item ADD COLUMN deviation_pct FLOAT",
+    ),
+    (
+        "closing_item",
+        "surplus_estimated",
+        "ALTER TABLE closing_item ADD COLUMN surplus_estimated FLOAT",
+    ),
+    (
+        "closing_item",
+        "waste_estimated",
+        "ALTER TABLE closing_item ADD COLUMN waste_estimated FLOAT",
+    ),
 )
 
 
@@ -74,18 +183,22 @@ def _default_db_uri():
     return "sqlite:///" + str(BASE_DIR / "instance" / "contagem.db")
 
 
+def _apply_migrations(connection):
+    for table, column, statement in MIGRATIONS:
+        existing = {
+            row[1]
+            for row in connection.exec_driver_sql(f"PRAGMA table_info({table})")
+        }
+        if existing and column not in existing:
+            connection.exec_driver_sql(statement)
+
+
 def _migrate_schema():
     with db.engine.begin() as connection:
-        for table, column, statement in MIGRATIONS:
-            existing = {
-                row[1]
-                for row in connection.exec_driver_sql(
-                    f"PRAGMA table_info({table})"
-                )
-            }
-            if existing and column not in existing:
-                connection.exec_driver_sql(statement)
+        _apply_migrations(connection)
         _migrate_closing_cycles(connection)
+        # A recriacao do fechamento legado pode remover colunas recem-criadas
+        _apply_migrations(connection)
 
 
 def _migrate_closing_cycles(connection):
@@ -209,6 +322,14 @@ def create_app(config=None):
     @app.get("/configuracoes")
     def settings_page():
         return render_template("settings.html", active="settings")
+
+    @app.get("/entradas")
+    def stock_entries_page():
+        return render_template("stock.html", active="stock")
+
+    @app.get("/dashboard")
+    def dashboard_page():
+        return render_template("dashboard.html", active="dashboard")
 
     @app.get("/offline")
     def offline_page():

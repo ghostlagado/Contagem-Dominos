@@ -95,6 +95,30 @@
 	</div>
 </div>
 
+<div class="card shadow-sm mb-3 d-none" id="orders-card">
+	<div class="card-body py-2">
+		<div class="row g-2 align-items-center">
+			<div class="col-12 col-md-auto">
+				<label for="orders-quantity" class="form-label small mb-0">
+					<i class="bi bi-bag-check me-1"></i>Pedidos do dia <span class="text-secondary">(opcional)</span>
+				</label>
+			</div>
+			<div class="col-7 col-md-3">
+				<input id="orders-quantity" class="form-control form-control-sm" type="number" min="0" step="1" inputmode="numeric" placeholder="Ex: 115">
+			</div>
+			<div class="col-5 col-md-auto">
+				<button id="orders-save" class="btn btn-sm btn-outline-primary w-100" type="button">
+					<span class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
+					Registrar
+				</button>
+			</div>
+			<div class="col-12 col-md">
+				<div class="small text-secondary" id="orders-hint"></div>
+			</div>
+		</div>
+	</div>
+</div>
+
 <div class="card shadow-sm d-none" id="count-card">
 	<div class="card-header bg-body d-flex flex-wrap gap-2 justify-content-between align-items-center">
 		<div class="input-group input-group-sm search-box">
@@ -151,7 +175,7 @@
 				<p class="mb-2">Ao confirmar esta operacao:</p>
 				<ul class="mb-3">
 					<li>A contagem sera encerrada.</li>
-					<li>Os dados serao registrados no historico.</li>
+					<li>Os dados serao registrados no historico, incluindo entradas e pedidos do dia.</li>
 					<li>Depois de finalizada, a contagem <strong>nao podera mais ser modificada</strong>.</li>
 					<li>O proximo ciclo de contagem podera ser aberto em seguida.</li>
 				</ul>

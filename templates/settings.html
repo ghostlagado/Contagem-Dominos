@@ -41,12 +41,39 @@
 				<span class="d-block fw-semibold small">Domino's Gradient</span>
 				<span class="d-block text-secondary theme-option__hint">Gradiente azul e vermelho em elementos-chave.</span>
 			</label>
+			<label class="theme-option" data-theme-value="christmas">
+				<input class="form-check-input" type="radio" name="theme" value="christmas">
+				<span class="theme-swatch christmas"></span>
+				<span class="d-block fw-semibold small">Natal Domino's</span>
+				<span class="d-block text-secondary theme-option__hint">Vermelho e verde em equilibrio, com neve discreta.</span>
+			</label>
 			<label class="theme-option" data-theme-value="dark">
 				<input class="form-check-input" type="radio" name="theme" value="dark">
 				<span class="theme-swatch dark"></span>
 				<span class="d-block fw-semibold small">Domino's Dark</span>
 				<span class="d-block text-secondary theme-option__hint">Superficies escuras com destaques da marca.</span>
 			</label>
+		</div>
+	</div>
+</div>
+
+<div class="card shadow-sm mb-3">
+	<div class="card-header bg-body">
+		<i class="bi bi-graph-up-arrow me-1"></i>Analise de consumo
+	</div>
+	<div class="card-body">
+		<div class="row g-3 align-items-start">
+			<div class="col-md-4 col-lg-3">
+				<label for="default-pct" class="form-label small">Percentual padrao de consumo (%)</label>
+				<input id="default-pct" class="form-control" type="number" min="0" max="1000" step="0.1" aria-describedby="default-pct-help">
+				<div class="form-text">Padrao: 20%</div>
+			</div>
+			<div class="col-md-8 col-lg-9">
+				<p class="small text-secondary mb-0" id="default-pct-help">
+					Usado como referencia de consumo esperado quando a quantidade de pedidos do dia nao e informada.
+					Quando houver pedidos e referencia de consumo cadastrada no produto, o calculo usa a referencia do produto.
+				</p>
+			</div>
 		</div>
 	</div>
 </div>

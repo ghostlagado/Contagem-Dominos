@@ -18,6 +18,8 @@
 	const repeatInput = document.getElementById('product-repeat');
 	const quantityInput = document.getElementById('product-quantity');
 	const odInput = document.getElementById('product-od-quantity');
+	const categoryInput = document.getElementById('product-category');
+	const consumptionInput = document.getElementById('product-consumption');
 	const initialQuantities = document.getElementById('initial-quantities');
 	const editNote = document.getElementById('edit-quantity-note');
 	const saveButton = document.getElementById('save-product');
@@ -62,7 +64,7 @@
 			const message = state.products.length === 0
 				? 'Nenhum produto cadastrado. Clique em <strong>Novo produto</strong> para comecar.'
 				: 'Nenhum produto encontrado para esta busca.';
-			tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><i class="bi bi-box"></i>${message}</div></td></tr>`;
+			tbody.innerHTML = `<tr><td colspan="9"><div class="empty-state"><i class="bi bi-box"></i>${message}</div></td></tr>`;
 			return;
 		}
 
@@ -75,6 +77,8 @@
 						? '<span class="badge text-bg-info">Semanal</span>'
 						: '<span class="badge badge-soft-success">Diaria</span>'}
 				</td>
+				<td class="small">${product.category ? App.escapeHtml(product.category) : '<span class="text-secondary">\u2014</span>'}</td>
+				<td class="text-end num small">${product.consumption_per_order !== null && product.consumption_per_order !== undefined ? `${App.fmtQty(product.consumption_per_order)} ${product.unit}` : '<span class="text-secondary">\u2014</span>'}</td>
 				<td class="text-end num text-secondary">${App.fmtQty(product.od_quantity)}</td>
 				<td class="text-end">
 					<span class="num">${App.fmtQty(product.quantity)}</span>
@@ -108,9 +112,11 @@
 		form.reset();
 		idInput.value = '';
 		form.classList.remove('was-validated');
-		[nameInput, quantityInput, odInput].forEach((input) => input.classList.remove('is-invalid'));
+		[nameInput, quantityInput, odInput, categoryInput, consumptionInput].forEach((input) => input.classList.remove('is-invalid'));
 		quantityInput.value = '';
 		odInput.value = '';
+		categoryInput.value = '';
+		consumptionInput.value = '';
 		modalTitle.textContent = 'Novo produto';
 		saveLabel.textContent = 'Salvar';
 		initialQuantities.classList.remove('d-none');
@@ -135,6 +141,10 @@
 		repeatInput.value = product.repeat;
 		quantityInput.value = '';
 		odInput.value = '';
+		categoryInput.value = product.category || '';
+		consumptionInput.value = product.consumption_per_order !== null && product.consumption_per_order !== undefined
+			? String(product.consumption_per_order)
+			: '';
 		initialQuantities.classList.add('d-none');
 		editNote.classList.remove('d-none');
 		modalTitle.textContent = 'Editar produto';
@@ -151,10 +161,19 @@
 		nameInput.classList.remove('is-invalid');
 
 		const editing = Boolean(idInput.value);
+		const consumptionRaw = consumptionInput.value.trim();
+		if (consumptionRaw !== '' && (!Number.isFinite(Number(consumptionRaw)) || Number(consumptionRaw) < 0)) {
+			consumptionInput.classList.add('is-invalid');
+			App.toast('Informe uma referencia de consumo por pedido valida.', 'warning');
+			return;
+		}
+		consumptionInput.classList.remove('is-invalid');
 		const body = {
 			name: nameInput.value.trim(),
 			unit: unitInput.value,
 			repeat: repeatInput.value,
+			category: categoryInput.value.trim(),
+			consumption_per_order: consumptionRaw === '' ? null : Number(consumptionRaw),
 		};
 
 		if (!editing) {

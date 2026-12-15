@@ -3,6 +3,7 @@ from sqlalchemy import func
 
 from models.counting import ClosingItem
 from models.product import Product
+from models.stock import StockEntry
 from utils.counting import (
     REPEATS,
     UNITS,
@@ -26,6 +27,33 @@ def _find(ident):
         return db.session.get(Product, int(ident))
     except (TypeError, ValueError):
         return None
+
+
+def _parse_category(raw):
+    if raw is None:
+        return None, None
+    text = str(raw).strip()
+    if len(text) > 60:
+        return None, "A categoria deve ter no maximo 60 caracteres."
+    return text or None, None
+
+
+def _parse_consumption_reference(raw):
+    """Referencia de consumo por pedido na unidade do produto (opcional)."""
+    if raw is None or str(raw).strip() == "":
+        return None, None
+    text = str(raw).strip().replace(",", ".")
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        return None, "Referencia de consumo por pedido invalida."
+    if value != value or value in (float("inf"), float("-inf")):
+        return None, "Referencia de consumo por pedido invalida."
+    if value < 0:
+        return None, "A referencia de consumo nao pode ser negativa."
+    if value > 1_000_000:
+        return None, "Referencia de consumo acima do limite permitido."
+    return round(value, 3), None
 
 
 @products_bp.get("")
@@ -69,12 +97,21 @@ def create():
     if error:
         return BadRequest(f"Quantidade anterior: {error}")
 
+    category, error = _parse_category(data.get("category"))
+    if error:
+        return BadRequest(error)
+    reference, error = _parse_consumption_reference(data.get("consumption_per_order"))
+    if error:
+        return BadRequest(error)
+
     product = Product(
         name=name,
         unit=unit,
         repeat=repeat,
         quantity=quantity,
         od_quantity=od_quantity,
+        category=category,
+        consumption_per_order=reference,
     )
     db.session.add(product)
     db.session.commit()
@@ -124,6 +161,20 @@ def update():
             return BadRequest("Frequencia invalida. Use daily ou weekly.")
         product.repeat = repeat
 
+    if "category" in data:
+        category, error = _parse_category(data.get("category"))
+        if error:
+            return BadRequest(error)
+        product.category = category
+
+    if "consumption_per_order" in data:
+        reference, error = _parse_consumption_reference(
+            data.get("consumption_per_order")
+        )
+        if error:
+            return BadRequest(error)
+        product.consumption_per_order = reference
+
     db.session.commit()
     return jsonify({
         "ok": True,
@@ -143,6 +194,11 @@ def delete():
     if has_history:
         return Conflict(
             "Produto possui historico de fechamento e nao pode ser removido."
+        )
+    has_entries = StockEntry.query.filter_by(product_id=product.id).first()
+    if has_entries:
+        return Conflict(
+            "Produto possui movimentacoes de estoque e nao pode ser removido."
         )
 
     db.session.delete(product)

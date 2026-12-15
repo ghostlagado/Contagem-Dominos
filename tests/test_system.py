@@ -751,7 +751,7 @@ class SystemTestCase(unittest.TestCase):
 
         service_worker = self.client.get("/sw.js").get_data(as_text=True)
         self.assertIn("CACHE_NAME", service_worker)
-        self.assertIn("dominos-static-v2", service_worker)
+        self.assertIn("dominos-static-v3", service_worker)
         self.assertIn("request.mode === 'navigate'", service_worker)
         self.assertNotIn("'/count'", service_worker)
         self.assertEqual(

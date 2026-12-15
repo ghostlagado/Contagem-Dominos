@@ -155,6 +155,12 @@
 		} else if (item.od_quantity === null) {
 			aux = '<div class="diff-aux text-secondary">1a contagem</div>';
 		}
+		if (item.entries_quantity) {
+			aux += `<div class="diff-aux text-primary">Entradas +${App.fmtQty(item.entries_quantity)} ${item.unit}</div>`;
+		}
+		if (item.expected_consumption !== null && item.expected_consumption !== undefined) {
+			aux += `<div class="diff-aux text-secondary">Esperado ${App.fmtQty(item.expected_consumption)} \u00b7 Real ${App.fmtQty(item.real_consumption)} ${item.unit}</div>`;
+		}
 		const grams = item.grams === null || item.grams === undefined
 			? '<span class="text-secondary">\u2014</span>'
 			: App.fmtQty(item.grams);

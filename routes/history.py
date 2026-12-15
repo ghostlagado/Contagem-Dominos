@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify
 
 from models.counting import Closing
+from services.closing import ClosingService
 from utils.counting import (
     ClosingError,
     add_correction,
@@ -63,7 +64,9 @@ def create_correction(closing_id):
         return BadRequest(error)
 
     try:
-        correction = add_correction(closing, product_id, quantity, data.get("reason"))
+        correction = ClosingService.add_correction(
+            closing, product_id, quantity, data.get("reason")
+        )
     except ClosingError as failure:
         return BadRequest(failure.message)
 

@@ -30,6 +30,12 @@ class Product(db.Model):
 
     repeat = db.Column(db.String(10), nullable=False, default="daily")
 
+    # Categoria opcional para filtros e agrupamentos operacionais
+    category = db.Column(db.String(60), nullable=True)
+
+    # Consumo esperado por pedido na unidade do produto (opcional e configuravel)
+    consumption_per_order = db.Column(db.Float, nullable=True)
+
     updated_at = db.Column(
         db.DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

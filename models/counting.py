@@ -51,6 +51,11 @@ class Closing(db.Model):
     waste_count = db.Column(db.Integer, nullable=False, default=0)
     surplus_count = db.Column(db.Integer, nullable=False, default=0)
 
+    # Parametros e volume de pedidos congelados no fechamento
+    orders_quantity = db.Column(db.Integer, nullable=True)
+    default_pct = db.Column(db.Float, nullable=True)
+    entries_count = db.Column(db.Integer, nullable=True)
+
     items = db.relationship(
         "ClosingItem",
         backref="closing",
@@ -97,6 +102,19 @@ class ClosingItem(db.Model):
 
     # normal | waste | surplus | first
     classification = db.Column(db.String(10), nullable=False, default="normal")
+
+    # Snapshot da analise de consumo e movimentacoes no momento do fechamento
+    entries_quantity = db.Column(db.Float, nullable=True)
+    available_quantity = db.Column(db.Float, nullable=True)
+    orders_quantity = db.Column(db.Integer, nullable=True)
+    consumption_reference = db.Column(db.Float, nullable=True)
+    expected_consumption = db.Column(db.Float, nullable=True)
+    real_consumption = db.Column(db.Float, nullable=True)
+    consumption_source = db.Column(db.String(24), nullable=True)
+    deviation_abs = db.Column(db.Float, nullable=True)
+    deviation_pct = db.Column(db.Float, nullable=True)
+    surplus_estimated = db.Column(db.Float, nullable=True)
+    waste_estimated = db.Column(db.Float, nullable=True)
 
 
 class Correction(db.Model):

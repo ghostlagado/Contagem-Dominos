@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+	<div>
+		<h4 class="mb-1"><i class="bi bi-bar-chart-line me-1"></i>Dashboard gerencial</h4>
+		<div class="small text-secondary">Analise operacional gerada a partir dos fechamentos registrados e das movimentacoes de estoque.</div>
+	</div>
+	<div class="btn-group" role="group" aria-label="Periodo de analise">
+		<button class="btn btn-primary active" type="button" data-view="daily" id="view-daily">
+			<i class="bi bi-calendar-day me-1"></i>Diaria
+		</button>
+		<button class="btn btn-outline-primary" type="button" data-view="weekly" id="view-weekly">
+			<i class="bi bi-calendar-week me-1"></i>Semanal
+		</button>
+	</div>
+</div>
+
+<div class="card shadow-sm mb-3">
+	<div class="card-body">
+		<form id="dashboard-filters" class="row g-2 align-items-end">
+			<div class="col-12 col-md-6 col-xl-4" id="filter-closing-wrap">
+				<label for="filter-closing" class="form-label small">Fechamento</label>
+				<select id="filter-closing" class="form-select form-select-sm">
+					<option value="">Carregando...</option>
+				</select>
+			</div>
+			<div class="col-6 col-md-3 col-xl-2 d-none" id="filter-start-wrap">
+				<label for="filter-start" class="form-label small">Inicio</label>
+				<input id="filter-start" class="form-control form-control-sm" type="date">
+			</div>
+			<div class="col-6 col-md-3 col-xl-2 d-none" id="filter-end-wrap">
+				<label for="filter-end" class="form-label small">Fim</label>
+				<input id="filter-end" class="form-control form-control-sm" type="date">
+			</div>
+			<div class="col-6 col-md-3 col-xl-2">
+				<label for="filter-type" class="form-label small">Tipo de contagem</label>
+				<select id="filter-type" class="form-select form-select-sm">
+					<option value="all">Todos</option>
+					<option value="daily">Diaria</option>
+					<option value="weekly">Semanal</option>
+				</select>
+			</div>
+			<div class="col-6 col-md-3 col-xl-2">
+				<label for="filter-product" class="form-label small">Produto</label>
+				<select id="filter-product" class="form-select form-select-sm">
+					<option value="">Todos os produtos</option>
+				</select>
+			</div>
+			<div class="col-6 col-md-3 col-xl-2">
+				<label for="filter-category" class="form-label small">Categoria</label>
+				<select id="filter-category" class="form-select form-select-sm">
+					<option value="">Todas</option>
+				</select>
+			</div>
+			<div class="col-12 col-md-6 col-xl-2 d-flex gap-2">
+				<button class="btn btn-primary btn-sm flex-fill" type="submit">
+					<i class="bi bi-funnel me-1"></i>Aplicar
+				</button>
+				<button class="btn btn-outline-secondary btn-sm" type="button" id="filter-clear" title="Limpar filtros">
+					<i class="bi bi-x-lg"></i>
+				</button>
+			</div>
+		</form>
+	</div>
+</div>
+
+<div id="dashboard-error" class="alert alert-danger d-none" role="alert"></div>
+
+<div id="dashboard-loading" class="card">
+	<div class="empty-state">
+		<span class="spinner-border spinner-border-sm me-2"></span>Carregando dashboard...
+	</div>
+</div>
+
+<div id="dashboard-empty" class="card d-none">
+	<div class="empty-state">
+		<i class="bi bi-bar-chart"></i>
+		Nenhum fechamento encontrado para os filtros selecionados.
+		<div class="small mt-2">Finalize uma contagem para alimentar o dashboard.</div>
+		<a class="btn btn-primary btn-sm mt-3" href="/">Ir para a contagem</a>
+	</div>
+</div>
+
+<div id="dashboard-content" class="d-none">
+	<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+		<div class="small text-secondary" id="dashboard-context"></div>
+		<div class="small text-secondary" id="dashboard-generated"></div>
+	</div>
+
+	<div class="row g-3 mb-3" id="dashboard-metrics"></div>
+
+	<div class="row g-3 mb-3 d-none" id="daily-section">
+		<div class="col-xl-7">
+			<div class="card shadow-sm h-100">
+				<div class="card-header bg-body"><i class="bi bi-bullseye me-1"></i>Consumo esperado x consumo real</div>
+				<div class="card-body" id="daily-kpi-chart"></div>
+			</div>
+		</div>
+		<div class="col-xl-5">
+			<div class="card shadow-sm h-100">
+				<div class="card-header bg-body"><i class="bi bi-sliders2 me-1"></i>Maiores desvios por produto</div>
+				<div class="card-body" id="daily-deviation-chart"></div>
+			</div>
+		</div>
+	</div>
+
+	<div class="row g-3 mb-3 d-none" id="weekly-section">
+		<div class="col-xl-7">
+			<div class="card shadow-sm h-100">
+				<div class="card-header bg-body"><i class="bi bi-graph-up-arrow me-1"></i>Evolucao do consumo diario</div>
+				<div class="card-body" id="weekly-line-chart"></div>
+			</div>
+		</div>
+		<div class="col-xl-5">
+			<div class="card shadow-sm h-100">
+				<div class="card-header bg-body"><i class="bi bi-box-arrow-in-down me-1"></i>Entradas acumuladas por dia</div>
+				<div class="card-body" id="weekly-entries-chart"></div>
+			</div>
+		</div>
+		<div class="col-xl-6">
+			<div class="card shadow-sm h-100">
+				<div class="card-header bg-body"><i class="bi bi-distribute-horizontal me-1"></i>Desvios por produto</div>
+				<div class="card-body" id="weekly-deviation-chart"></div>
+			</div>
+		</div>
+		<div class="col-xl-6">
+			<div class="card shadow-sm h-100">
+				<div class="card-header bg-body"><i class="bi bi-pie-chart me-1"></i>Sobra e desperdicio por produto</div>
+				<div class="card-body" id="weekly-distribution-chart"></div>
+			</div>
+		</div>
+	</div>
+
+	<div class="row g-3 mb-3">
+		<div class="col-xl-6">
+			<div class="card shadow-sm h-100">
+				<div class="card-header bg-body"><i class="bi bi-activity me-1"></i>Maiores variacoes</div>
+				<div class="table-responsive">
+					<table class="table table-sm table-hover align-middle mb-0">
+						<thead class="table-dark">
+							<tr>
+								<th>Produto</th>
+								<th class="text-end">Anterior</th>
+								<th class="text-end">Atual</th>
+								<th class="text-end">Variacao</th>
+							</tr>
+						</thead>
+						<tbody id="variations-body"></tbody>
+					</table>
+				</div>
+			</div>
+		</div>
+		<div class="col-xl-6">
+			<div class="card shadow-sm h-100">
+				<div class="card-header bg-body d-flex justify-content-between align-items-center">
+					<span><i class="bi bi-exclamation-triangle me-1"></i>Sobras e desperdicios</span>
+					<span class="badge badge-soft-secondary" id="alerts-count">0</span>
+				</div>
+				<div class="table-responsive">
+					<table class="table table-sm table-hover align-middle mb-0">
+						<thead class="table-dark">
+							<tr>
+								<th>Produto</th>
+								<th class="text-end">Esperado</th>
+								<th class="text-end">Real</th>
+								<th class="text-end">Estimativa</th>
+							</tr>
+						</thead>
+						<tbody id="alerts-body"></tbody>
+					</table>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div class="card shadow-sm mb-3 d-none" id="daily-items-card">
+		<div class="card-header bg-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+			<span><i class="bi bi-list-check me-1"></i>Produtos contabilizados</span>
+			<a class="btn btn-sm btn-outline-secondary" id="daily-report-link" href="/relatorios">
+				<i class="bi bi-file-earmark-text me-1"></i>Relatorio para o Pulse
+			</a>
+		</div>
+		<div class="table-responsive">
+			<table class="table table-sm table-hover align-middle mb-0">
+				<thead class="table-dark">
+					<tr>
+						<th>Produto</th>
+						<th class="text-center">Un.</th>
+						<th class="text-end">Anterior</th>
+						<th class="text-end">Entradas</th>
+						<th class="text-end">Disponivel</th>
+						<th class="text-end">Atual</th>
+						<th class="text-end">Esperado</th>
+						<th class="text-end">Real</th>
+						<th class="text-end">Desvio</th>
+						<th class="text-end">Alerta</th>
+					</tr>
+				</thead>
+				<tbody id="daily-items-body"></tbody>
+			</table>
+		</div>
+	</div>
+
+	<div class="card shadow-sm mb-3 d-none" id="weekly-evolution-card">
+		<div class="card-header bg-body"><i class="bi bi-table me-1"></i>Evolucao diaria consolidada</div>
+		<div class="table-responsive">
+			<table class="table table-sm table-hover align-middle mb-0">
+				<thead class="table-dark">
+					<tr>
+						<th>Data</th>
+						<th class="text-end">Fechamentos</th>
+						<th class="text-end">Produtos</th>
+						<th class="text-end">Entradas</th>
+						<th class="text-end">Consumo real</th>
+						<th class="text-end">Consumo esperado</th>
+						<th class="text-end">Sobra est.</th>
+						<th class="text-end">Desperdicio est.</th>
+					</tr>
+				</thead>
+				<tbody id="weekly-evolution-body"></tbody>
+			</table>
+		</div>
+	</div>
+
+	<div class="card shadow-sm d-none" id="weekly-history-card">
+		<div class="card-header bg-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+			<span><i class="bi bi-clock-history me-1"></i>Fechamentos do periodo</span>
+			<div class="d-flex align-items-center gap-2">
+				<span class="small text-secondary" id="weekly-history-info"></span>
+				<div class="btn-group btn-group-sm">
+					<button class="btn btn-outline-secondary" type="button" id="history-prev">
+						<i class="bi bi-chevron-left"></i>
+					</button>
+					<button class="btn btn-outline-secondary" type="button" id="history-next">
+						<i class="bi bi-chevron-right"></i>
+					</button>
+				</div>
+			</div>
+		</div>
+		<div class="table-responsive">
+			<table class="table table-sm table-hover align-middle mb-0">
+				<thead class="table-dark">
+					<tr>
+						<th>Data</th>
+						<th class="text-center">Tipo</th>
+						<th class="text-end">Produtos</th>
+						<th class="text-end">Entradas</th>
+						<th class="text-end">Consumo real</th>
+						<th class="text-end">Sobra</th>
+						<th class="text-end">Desperdicio</th>
+						<th class="text-end">Acoes</th>
+					</tr>
+				</thead>
+				<tbody id="weekly-history-body"></tbody>
+			</table>
+		</div>
+	</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}
