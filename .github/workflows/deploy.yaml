@@ -21,5 +21,6 @@ jobs:
           port: ${{ secrets.SSH_PORT }}
           script: |
             cd ${{ secrets.SSH_DEPLOY_PATH }}
+            sudo /venv/bin/python -m pip install -r requirements.txt pip -U
             sudo git pull origin main
             sudo systemctl restart cont.service
