@@ -1,20 +1,21 @@
 window.App = (() => {
 	'use strict';
 
+	const engine = window.DominosTheme;
 	const THEME_KEY = 'dominos-theme';
-	const THEMES = {
-		blue: { label: "Domino's Blue", bs: 'light', color: '#006491' },
-		red: { label: "Domino's Red", bs: 'light', color: '#c8102e' },
-		gradient: { label: "Domino's Gradient", bs: 'light', color: '#006491' },
-		christmas: {
-			label: "Natal Domino's",
-			bs: 'light',
-			color: '#0f6b3f',
-			seasonal: true,
-			particles: true,
-		},
-		dark: { label: "Domino's Dark", bs: 'dark', color: '#0f1419' },
-	};
+	const THEMES = engine
+		? Object.fromEntries(Object.entries(engine.THEMES).map(([key, meta]) => [key, {
+			label: meta.label,
+			hint: meta.hint,
+			color: meta.color.light,
+		}]))
+		: {
+			blue: { label: "Domino's Blue", color: '#006491' },
+			red: { label: "Domino's Red", color: '#c8102e' },
+			gradient: { label: "Domino's Gradient", color: '#006491' },
+			christmas: { label: "Natal Domino's", color: '#0f6b3f' },
+			dark: { label: "Domino's Dark", color: '#0f1419' },
+		};
 	const STATUS = {
 		waste: {
 			label: 'Desperdicio',
@@ -48,98 +49,67 @@ window.App = (() => {
 		},
 	};
 
-	function storageGet(key) {
-		try {
-			return window.localStorage.getItem(key);
-		} catch (error) {
-			return null;
-		}
-	}
+	/* ---------- Temas e modo claro/escuro ---------- */
 
-	function storageSet(key, value) {
-		try {
-			window.localStorage.setItem(key, value);
-		} catch (error) {
-			/* modo privado pode bloquear o armazenamento */
-		}
-	}
-
-	/* ---------- Temas ---------- */
-
-	/** Normaliza o tema salvo, migrando os valores antigos claro/escuro. */
 	function normalizeTheme(theme) {
-		if (theme === 'light') {
-			return 'blue';
+		if (engine) {
+			return engine.normalizeTheme(theme);
 		}
-		return THEMES[theme] ? theme : 'blue';
+		return theme === 'light' ? 'blue' : (THEMES[theme] ? theme : 'blue');
 	}
 
 	function preferredTheme() {
-		const stored = storageGet(THEME_KEY);
-		if (stored) {
-			return normalizeTheme(stored);
-		}
-		return normalizeTheme(document.documentElement.getAttribute('data-theme'));
+		return engine ? engine.preferredTheme() : 'blue';
 	}
 
 	function currentTheme() {
-		return normalizeTheme(document.documentElement.getAttribute('data-theme'));
+		return engine
+			? engine.currentTheme()
+			: normalizeTheme(document.documentElement.getAttribute('data-theme'));
 	}
 
-	function prefersReducedMotion() {
-		return window.matchMedia
-			&& window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	function preferredMode() {
+		return engine ? engine.preferredMode() : 'light';
 	}
 
-	/* Particulas sazonais: poucos elementos, sem captura de ponteiro e sem animacao com movimento reduzido. */
-	function syncThemeParticles(theme) {
-		const container = document.getElementById('theme-particles');
-		if (!container) {
-			return;
-		}
-		const meta = THEMES[theme] || THEMES.blue;
-		if (!meta.particles || prefersReducedMotion()) {
-			container.innerHTML = '';
-			container.classList.remove('is-active');
-			return;
-		}
-		if (container.classList.contains('is-active')) {
-			return;
-		}
-		const total = 18;
-		const flakes = [];
-		for (let index = 0; index < total; index += 1) {
-			const left = Math.round((index * 100) / total + (index % 3) * 1.7);
-			const size = 7 + (index % 4) * 2;
-			const delay = ((index * 1.9) % 14).toFixed(2);
-			const duration = (15 + (index % 5) * 3.5).toFixed(2);
-			const opacity = (0.28 + (index % 3) * 0.12).toFixed(2);
-			const glyph = index % 4 === 0 ? '&#10052;' : '';
-			flakes.push(
-				`<span class="theme-particle" style="left:${left}%;width:${size}px;height:${size}px;` +
-				`animation-delay:-${delay}s;animation-duration:${duration}s;opacity:${opacity};">${glyph}</span>`
-			);
-		}
-		container.innerHTML = flakes.join('');
-		container.classList.add('is-active');
+	function currentMode() {
+		return engine
+			? engine.currentMode()
+			: (document.documentElement.getAttribute('data-mode') === 'dark' ? 'dark' : 'light');
 	}
 
-	/** Aplica o tema, persiste no dispositivo e atualiza a cor da barra do navegador. */
 	function applyTheme(theme, persist = true) {
-		const value = normalizeTheme(theme);
-		const meta = THEMES[value];
-		const root = document.documentElement;
-		root.setAttribute('data-theme', value);
-		root.setAttribute('data-bs-theme', meta.bs);
-		const themeColor = document.querySelector('meta[name="theme-color"]');
-		if (themeColor) {
-			themeColor.setAttribute('content', meta.color);
+		if (engine) {
+			return engine.applyTheme(theme, persist);
 		}
-		syncThemeParticles(value);
-		if (persist) {
-			storageSet(THEME_KEY, value);
+		const value = normalizeTheme(theme);
+		document.documentElement.setAttribute('data-theme', value);
+		try {
+			if (persist) {
+				localStorage.setItem(THEME_KEY, value);
+			}
+		} catch (error) {
+			/* armazenamento indisponivel */
 		}
 		return value;
+	}
+
+	function applyMode(mode, persist = true) {
+		if (engine) {
+			return engine.applyMode(mode, persist);
+		}
+		const value = mode === 'dark' ? 'dark' : 'light';
+		document.documentElement.setAttribute('data-mode', value);
+		document.documentElement.setAttribute('data-bs-theme', value);
+		return value;
+	}
+
+	function particlesEnabled() {
+		return engine ? engine.particlesEnabled() : true;
+	}
+
+	function setParticlesEnabled(enabled, persist = true) {
+		return engine ? engine.setParticlesEnabled(enabled, persist) : Boolean(enabled);
 	}
 
 	function escapeHtml(value) {
@@ -173,8 +143,25 @@ window.App = (() => {
 		instance.show();
 	}
 
-	async function api(url, { method = 'GET', body = null } = {}) {
-		const options = { method, headers: {} };
+	function csrfToken() {
+		const meta = document.querySelector('meta[name="csrf-token"]');
+		return meta ? meta.getAttribute('content') || '' : '';
+	}
+
+	function redirectToLogin() {
+		const path = `${window.location.pathname}${window.location.search}`;
+		if (window.location.pathname.startsWith('/auth/') || window.location.pathname === '/login') {
+			return;
+		}
+		window.location.assign(`/auth/login?next=${encodeURIComponent(path)}`);
+	}
+
+	async function api(url, { method = 'GET', body = null, redirectOnAuth = true } = {}) {
+		const options = { method, headers: {}, credentials: 'same-origin' };
+		const token = csrfToken();
+		if (token) {
+			options.headers['X-CSRF-Token'] = token;
+		}
 		if (body !== null) {
 			options.headers['Content-Type'] = 'application/json';
 			options.body = JSON.stringify(body);
@@ -186,6 +173,9 @@ window.App = (() => {
 				data = await response.json();
 			} catch (error) {
 				data = null;
+			}
+			if (redirectOnAuth && (response.status === 401 || (data && data.status === 'PasswordChangeRequired'))) {
+				redirectToLogin();
 			}
 			const ok = response.ok && (data === null || data.ok !== false);
 			return {
@@ -314,7 +304,7 @@ window.App = (() => {
 		return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
 	}
 
-	/* ---------- Tempo real ---------- */
+	/* ---------- Tempo real autenticado ---------- */
 
 	const listeners = [];
 
@@ -356,12 +346,14 @@ window.App = (() => {
 			reconnection: true,
 			reconnectionDelay: 600,
 			reconnectionDelayMax: 5000,
+			withCredentials: true,
 		});
 		live.socket = socket;
 
 		socket.on('connect', () => {
 			live.connected = true;
 			live.setStatus('online');
+			socket.emit('session:check');
 			listeners.forEach((handler) => {
 				try {
 					handler({ reason: 'reconnected', scopes: ['count', 'calc', 'history', 'reports', 'stock', 'dashboard'] });
@@ -376,8 +368,11 @@ window.App = (() => {
 			live.setStatus(navigator.onLine === false ? 'offline' : 'connecting');
 		});
 
-		socket.on('connect_error', () => {
+		socket.on('connect_error', (error) => {
 			live.setStatus(navigator.onLine === false ? 'offline' : 'connecting');
+			if (error && String(error.message || '').includes('unauthorized')) {
+				redirectToLogin();
+			}
 		});
 
 		socket.on('state:changed', (payload) => {
@@ -389,6 +384,13 @@ window.App = (() => {
 				}
 			});
 		});
+
+		// Heartbeat leve: encerra a sessao do usuario quando expira ou e revogada.
+		window.setInterval(() => {
+			if (socket.connected) {
+				socket.emit('session:check');
+			}
+		}, 60000);
 	}
 
 	function updateConnectivity() {
@@ -414,13 +416,10 @@ window.App = (() => {
 	}
 
 	document.addEventListener('DOMContentLoaded', () => {
-		applyTheme(preferredTheme(), false);
-		if (window.matchMedia) {
-			const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-			const onChange = () => syncThemeParticles(currentTheme());
-			if (media.addEventListener) {
-				media.addEventListener('change', onChange);
-			}
+		if (engine) {
+			engine.init();
+		} else {
+			applyTheme(preferredTheme(), false);
 		}
 		initLive();
 		updateConnectivity();
@@ -433,8 +432,11 @@ window.App = (() => {
 		STATUS,
 		THEMES,
 		api,
+		applyMode,
 		applyTheme,
 		capitalize,
+		csrfToken,
+		currentMode,
 		currentTheme,
 		cycleTypeLabel,
 		debounce,
@@ -446,8 +448,12 @@ window.App = (() => {
 		formatShortDate,
 		inputValue,
 		live,
+		particlesEnabled,
+		preferredMode,
 		preferredTheme,
+		redirectToLogin,
 		rowClass,
+		setParticlesEnabled,
 		statusMeta,
 		stepFor,
 		toast,

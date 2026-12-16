@@ -56,8 +56,10 @@ O sistema preserva o histórico de todos os fechamentos e permite gerar relatór
 - **Relatórios para o Pulse:** CSV resumido (`Produto;OLD;Atual;Unidade`) e CSV detalhado, sempre gerados a partir do histórico fechado.
 - **Dashboard gerencial:** visão diária e semanal com indicadores, gráficos SVG nativos, filtros por período, fechamento, tipo, produto e categoria, além de paginação.
 - **Calculadora:** uso livre e vínculo opcional a produtos da contagem aberta, com busca, modos definir/adicionar/subtrair e aplicação validada pelo backend.
-- **Temas:** azul, vermelho, gradiente, natal e escuro, persistidos em `localStorage`, com partículas sazonais discretas que respeitam `prefers-reduced-motion`.
-- **PWA:** manifest, ícones, service worker com cache de assets estáticos e página offline.
+- **Temas:** cinco identidades (azul, vermelho, gradiente, natal e escuro) com modos claro e escuro independentes e persistidos em `localStorage`; partículas específicas por tema, leves e com respeito a `prefers-reduced-motion`, desativáveis nas Configurações.
+- **Navegação:** quatro opções principais (Contagem, Calculadora, Histórico e Entradas) no desktop e no dock flutuante mobile; menu secundário no botão de três pontos filtrado por permissão.
+- **Autenticação e usuários:** login obrigatório com senha protegida por Argon2id, sessões no servidor com cookie HttpOnly e CSRF, bloqueio por tentativas, perfis Administrador e Operador, gestão de usuários e trilha de auditoria.
+- **PWA:** manifest, ícones, service worker com cache apenas de assets estáticos e página offline; nenhuma página autenticada ou dado privado é armazenado em cache.
 
 ## 4. Tecnologias
 
@@ -76,10 +78,10 @@ O sistema preserva o histórico de todos os fechamentos e permite gerar relatór
 A aplicação segue uma separação leve em camadas, mantendo Flask, SQLite e Bootstrap:
 
 - **Rotas (`routes/`):** apenas validação de entrada HTTP, chamada de serviço, mapeamento de erros e emissão de eventos.
-- **Serviços (`services/`):** regras de negócio OOP: `InventoryService`, `StockEntryService`, `OrderVolumeService`, `CountingService`, `ClosingService`, `ConsumptionAnalysisService`, `DashboardService` e `ReportService`.
+- **Serviços (`services/`):** regras de negócio OOP: `InventoryService`, `StockEntryService`, `OrderVolumeService`, `CountingService`, `ClosingService`, `ConsumptionAnalysisService`, `DashboardService`, `ReportService`, `AuthService`, `AuthorizationService`, `UserService`, `AuditService` e `NavigationService`.
 - **Repositórios (`repositories/`):** consultas reutilizáveis de produtos, estoque e inventário.
-- **Models (`models/`):** `Product`, `Closing`, `ClosingItem`, `Correction`, `Setting`, `StockEntry` e `OrderVolume`.
-- **Utilitários (`utils/`):** ciclos, cálculo de tolerância, serialização, banco, respostas HTTP, Socket.IO e registro de blueprints.
+- **Models (`models/`):** `Product`, `Closing`, `ClosingItem`, `Correction`, `Setting`, `StockEntry`, `OrderVolume`, `User` e `AuditLog`.
+- **Utilitários (`utils/`):** ciclos, cálculo de tolerância, serialização, banco, respostas HTTP, Socket.IO autenticado e registro de blueprints.
 - **Frontend (`templates/` e `static/`):** templates Jinja2, JavaScript modular por tela, CSS centralizado com variáveis por tema e service worker.
 
 Os ciclos são a unidade central: cada abertura cria um `Closing` aberto (`daily` ou `weekly`), vinculado a uma `operational_date`. Fechamento e itens do fechamento guardam snapshots independentes dos campos voláteis dos produtos.
@@ -94,7 +96,9 @@ Contagem-Dominos/
 │   ├── product.py          # Produto, unidade, frequência, categoria e referência
 │   ├── counting.py         # Closing, ClosingItem e Correction
 │   ├── stock.py            # StockEntry e OrderVolume
-│   └── setting.py
+│   ├── setting.py
+│   ├── user.py             # Usuário, perfis e versão de sessão
+│   └── audit.py            # Trilha de auditoria sem segredos
 ├── repositories/
 │   ├── products.py
 │   ├── inventory.py
@@ -106,7 +110,12 @@ Contagem-Dominos/
 │   ├── closing.py
 │   ├── consumption.py
 │   ├── dashboard.py
-│   └── reports.py
+│   ├── reports.py
+│   ├── auth.py             # Senhas Argon2id, login, sessão e CSRF
+│   ├── authorization.py    # Permissões por perfil e decorators
+│   ├── users.py            # Gestão de usuários e último admin
+│   ├── audit.py            # Registro e sanitização de auditoria
+│   └── navigation.py       # Menu principal e secundário por permissão
 ├── routes/
 │   ├── count.py            # Contagem, pedidos, abertura e fechamento
 │   ├── stock.py            # Entradas de estoque e pedidos
@@ -115,7 +124,9 @@ Contagem-Dominos/
 │   ├── reports.py
 │   ├── products.py
 │   ├── calc.py
-│   └── settings.py
+│   ├── settings.py
+│   ├── auth.py             # Login, logout e troca de senha
+│   └── users.py            # Administração de usuários (somente admin)
 ├── utils/
 │   ├── counting.py         # Ciclos, tolerância, consolidação e serialização
 │   ├── blueprints.py
@@ -171,6 +182,14 @@ As variáveis podem ser definidas no ambiente do processo ou em um arquivo `.env
 | `PORT` | `5000` | Porta HTTP. |
 | `DB_URI` | `sqlite:///instance/contagem.db` | URI SQLAlchemy do banco. |
 | `COUNT_DATE` | data atual | Sobrescreve a data operacional; útil em testes e simulações. |
+| `SECRET_KEY` | gerada e persistida em `instance/.secret_key` | Chave de assinatura da sessão; defina valor forte e exclusivo em produção. |
+| `SESSION_COOKIE_SECURE` | `true` em produção/HTTPS | Força o atributo `Secure` do cookie de sessão. |
+| `SESSION_MINUTES` | `60` | Expiração da sessão em minutos (mínimo 5). |
+| `CSRF_ENABLED` | `true` | Exige token CSRF em formulários e requisições de escrita. |
+| `LOGIN_MAX_ATTEMPTS` | `5` | Tentativas de login por usuário dentro da janela. |
+| `LOGIN_WINDOW_MINUTES` | `10` | Janela deslizante para bloqueio de tentativas. |
+| `INITIAL_ADMIN_USERNAME` | `guilherme.breve` | Identificador do administrador inicial criado via ambiente. |
+| `INITIAL_ADMIN_PASSWORD` | vazio | Senha forte temporária usada apenas para provisionar o primeiro admin; obrigatório trocar no primeiro acesso. |
 
 Exemplo de `.env`:
 
@@ -179,15 +198,17 @@ DEBUG=false
 HOST=0.0.0.0
 PORT=5000
 DB_URI=sqlite:///instance/contagem.db
+SESSION_MINUTES=60
+SESSION_COOKIE_SECURE=true
 ```
 
-> **Privacidade e segredos:** o projeto não exige chaves de API nem credenciais. Não versione arquivos `.env` reais com dados sensíveis.
+> **Privacidade e segredos:** nenhuma senha fixa é embarcada no código. O primeiro administrador é provisionado por variável de ambiente (`INITIAL_ADMIN_PASSWORD`) ou pelo comando interativo `flask init-admin`, com senha temporária e troca obrigatória no primeiro acesso. Não versione arquivos `.env` reais.
 
 ## 9. Banco de dados
 
 - Banco padrão: SQLite em `instance/contagem.db`.
-- Ao iniciar, `create_app()` executa `db.create_all()`, migrações **aditivas** (`_migrate_schema`) e instala triggers de imutabilidade.
-- As migrações preservam bancos existentes, adicionando colunas como `grams`, `consolidated`, campos de pedidos/entradas e snapshots de consumo em `closing_item`.
+- Ao iniciar, `create_app()` verifica migrações pendentes, cria um backup automático em `instance/backups/` e só então executa `db.create_all()`, migrações **aditivas** (`_migrate_schema`) e instala triggers de imutabilidade.
+- As migrações preservam bancos existentes, adicionando colunas como `grams`, `consolidated`, campos de pedidos/entradas, snapshots de consumo e vínculo de usuários nos fechamentos/movimentações.
 - **Nunca apague ou reinicialize o banco de produção.** Para experimentos, use `DB_URI` apontando para um arquivo temporário.
 - Triggers SQLite impedem `UPDATE`/`DELETE` em fechamentos e itens já fechados e bloqueiam exclusão/edição de movimentações de estoque, permitindo apenas o vínculo inicial da entrada com o ciclo.
 - Datas operacionais seguem `current_count_date()`, com virada configurável em Configurações (`Horário de virada`). Sem virada, vale a data corrente.
@@ -205,13 +226,27 @@ source venv/bin/activate
 python app.py
 ```
 
-Acesse `http://localhost:5000`.
+Acesse `http://localhost:5000`. Todas as telas e APIs exigem login prévio.
 
 Para executar com o interpretador explícito:
 
 ```bash
 HOST=127.0.0.1 PORT=5055 venv/bin/python app.py
 ```
+
+### Primeiro acesso e provisionamento do administrador
+
+Com o banco existente sem usuários, o primeiro administrador pode ser provisionado de duas formas seguras:
+
+```bash
+# Via ambiente: cria o admin inicial com senha temporária e troca obrigatória
+INITIAL_ADMIN_PASSWORD='UmaSenhaForte#2026' venv/bin/python app.py
+
+# Ou via comando interativo (solicita a senha sem exibi-la)
+venv/bin/flask --app app init-admin --username guilherme.breve --temporary
+```
+
+Sem `INITIAL_ADMIN_PASSWORD`, nenhum usuário é criado automaticamente. Com usuários já cadastrados, a variável de ambiente não cria administradores extras. A senha deve ter ao menos 12 caracteres com maiúscula, minúscula, número e caractere especial, não pode conter o nome de usuário e é armazenada apenas como hash Argon2id.
 
 Fluxo operacional recomendado:
 
@@ -227,13 +262,17 @@ Fluxo operacional recomendado:
 - Flask-SocketIO é inicializado em `utils/socket.py`; eventos são emitidos por `utils/realtime.emit_state`.
 - Após cada mutação persistida (abertura/encerramento de ciclo, atualização de contagem, entrada de estoque, pedidos), o backend emite `state:changed` com escopos (`count`, `calc`, `history`, `reports`, `stock`, `dashboard`).
 - As telas escutam apenas os escopos relevantes e recarregam os dados via API; não há sobrescrita silenciosa de campos em edição.
+- A conexão WebSocket é autenticada pela sessão do servidor e recusada sem login; cada socket recebe apenas eventos dos escopos permitidos ao perfil do usuário.
+- Logout, revogação de sessões, desativação e troca de senha encerram as conexões ativas; o cliente valida a sessão periodicamente e redireciona ao login quando ela expira.
 - Em queda de conexão, o cliente sinaliza estado offline e bloqueia ações críticas; ao reconectar, os escopos são atualizados.
 - Eventos só são emitidos após commit bem-sucedido; nenhuma mutação inválida dispara atualização.
 
 ## 12. PWA e uso offline
 
 - `static/manifest.json` define nome, tema, ícones e modo `standalone`.
-- `static/sw.js` (`dominos-static-v3`) faz cache de assets estáticos e da página offline; respostas de API e dados de contagem nunca são servidos do cache.
+- `static/sw.js` (`dominos-static-v4`) faz cache apenas de assets estáticos e da página offline; respostas de API, páginas autenticadas e dados de contagem nunca são armazenados em cache.
+- Navegações usam rede primeiro e caem para a página offline quando não há conexão, sem exibir dados privados de outro usuário.
+- Respostas autenticadas recebem `Cache-Control: no-store`; o service worker ignora requisições fora do escopo estático/offline.
 - O service worker é servido em `/sw.js` com escopo raiz.
 - A página `/offline` é exibida quando a navegação falha sem rede.
 - Ícones e favicon estão em `static/img/` com a identidade oficial Domino's.
@@ -261,7 +300,7 @@ Fluxo operacional recomendado:
 
 ## 15. Movimentações de estoque
 
-- Cada entrada é um registro individual com `id`, produto, nome do produto, quantidade na unidade base, unidade base, quantidade e unidade digitadas (`KG`, `GR` ou `UN`), observação, ator (`operacao-local` como placeholder, sem autenticação fictícia), data/hora de ocorrência, data operacional e vínculo com o ciclo aberto.
+- Cada entrada é um registro individual com `id`, produto, nome do produto, quantidade na unidade base, unidade base, quantidade e unidade digitadas (`KG`, `GR` ou `UN`), observação, usuário autenticado responsável, data/hora de ocorrência, data operacional e vínculo com o ciclo aberto.
 - Produtos em `KG` aceitam entradas em `KG` ou `GR`; `GR` é convertido para `KG` dividindo por 1000 e arredondando em 3 casas. Produtos em `UN` aceitam apenas `UN`.
 - Múltiplas entradas por produto/dia são permitidas e somadas na disponibilidade do ciclo (`anterior + entradas`).
 - Entradas nunca alteram a quantidade contada atual nem reescrevem fechamentos anteriores.
@@ -277,18 +316,22 @@ Fluxo operacional recomendado:
 - **Desvio absoluto:** `real - esperado`; **desvio percentual:** módulo do desvio sobre o esperado.
 - **Sobra estimada:** esperado acima do real; **desperdício estimado:** real acima do esperado, ambos com destaque visual coerente.
 - Pedidos são armazenados por data operacional (`OrderVolume`) e congelados no fechamento (`closing.orders_quantity`), junto com o percentual padrão vigente (`closing.default_pct`).
-- Configurações disponíveis em `/configuracoes`: tolerâncias por unidade, horário de virada, percentual padrão de consumo e tema visual.
+- Configurações administrativas em `/configuracoes`: tolerâncias por unidade, horário de virada, percentual padrão de consumo, identidade visual, modo claro/escuro, partículas, gestão de usuários e auditoria.
 
 ## 17. Segurança e integridade
 
-- Todas as entradas são validadas no backend: tipos, faixas, unidades, produtos visíveis no ciclo, quantidades, pedidos inteiros não negativos, referências, observações e datas.
-- Consultas usam ORM SQLAlchemy com parâmetros; não há concatenação SQL com entrada do usuário.
-- O frontend escapa nomes exibidos com `escapeHtml` antes de inserir HTML dinâmico.
-- Não existe autenticação fictícia; o campo `actor` é um marcador local. A aplicação foi desenhada para operação local da loja, sem exposição pública de credenciais.
-- Fechamentos e movimentações contam com triggers SQLite e validações de estado no serviço; qualquer tentativa de alterar registro fechado retorna conflito (`409`).
-- Concorrência: fechamento e edição usam transações com lock condicional; o teste de fechamento simultâneo garante um único sucesso.
-- Respostas de erro são padronizadas em JSON, sem expor stack traces ou detalhes internos em produção.
-- Exceções de banco em operações críticas fazem rollback e retornam mensagem amigável.
+- **Autenticação obrigatória:** todas as páginas, APIs e eventos WebSocket exigem sessão autenticada; sem login, páginas redirecionam para `/auth/login?next=...` e APIs retornam `401`. Apenas assets estáticos, manifest, service worker, página offline e login são públicos.
+- **Perfis e permissões:** Administrador tem acesso completo; Operador acessa contagem, calculadora, histórico, entradas e relatórios permitidos, sem gerenciar usuários, segurança, configurações ou produtos. As permissões são centralizadas em `services/authorization.py` e validadas no backend por decorators; esconder botões não substitui a checagem no servidor.
+- **Senhas:** hash Argon2id (`argon2-cffi`) com salt individual e parâmetros seguros; política mínima de 12 caracteres com maiúscula, minúscula, número e especial, sem conter o nome de usuário. Nenhuma senha fixa no código-fonte; provisionamento apenas por ambiente ou CLI interativo, com troca obrigatória de senha temporária.
+- **Sessões:** cookie `HttpOnly` com `SameSite=Lax`, `Secure` em produção, expiração configurável, regeneração de identificadores no login, versão de sessão para revogação efetiva, logout que limpa a sessão e encerramento imediato de conexões WebSocket. Sessões revogadas ou expiradas recebem `401`/redirecionamento.
+- **Login:** mensagens genéricas sem revelar se o usuário existe; limite de tentativas por usuário e por IP com bloqueio temporário; eventos de sucesso, falha, bloqueio e logout registrados em auditoria sem senhas ou tokens.
+- **CSRF e cabeçalhos:** token CSRF em formulários e no header `X-CSRF-Token` para escritas; requisições sem token são rejeitadas com `403`. Cabeçalhos `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` e `Cache-Control: no-store` em conteúdo autenticado.
+- **Auditoria:** eventos de login/logout, criação/edição/perfis/desativação/reset/revogação de usuários, mudanças de configurações, CSRF inválido e tentativas de acesso negado, com data/hora, ator, ação, resultado, alvo e detalhes sanitizados.
+- **Usuários:** gestão completa em Configurações (somente admin): criar, editar nome/perfil, ativar/desativar, redefinir senha temporária e encerrar sessões; proteção contra remover ou desativar o último administrador ativo e contra autodesativação.
+- **Validação e integridade:** todas as operações são revalidadas no backend (tipos, faixas, unidades, produtos elegíveis, quantidades, pedidos, referências e datas). Consultas usam ORM SQLAlchemy parametrizado e o frontend escapa HTML dinâmico.
+- **Banco e fechamento:** triggers SQLite bloqueiam `UPDATE`/`DELETE` em fechamentos, itens e movimentações; fechamento usa transação com transição atômica `open -> closed`; correções são eventos append-only. Antes de migrações estruturais, um backup é criado em `instance/backups/`.
+- **PWA:** cache restrito a assets estáticos e página offline; páginas autenticadas e respostas de API não são armazenadas nem servidas a outro usuário; sessão expirada redireciona ao login.
+- **Erros:** respostas padronizadas sem stack traces; exceções em operações críticas fazem rollback e retornam mensagem amigável.
 
 ## 18. Testes e screenshots
 
@@ -298,7 +341,7 @@ Fluxo operacional recomendado:
 venv/bin/python -m unittest discover -s tests -q
 ```
 
-Cobertura atual: **36 testes**, incluindo:
+Cobertura atual: **47 testes**, incluindo:
 
 - Regras históricas de ciclos, domingo/semanal, tolerância, gramagem, histórico imutável, relatórios, calculadora, PWA e migração de banco legado.
 - Entradas de estoque: 135 KG de mussarela na disponibilidade sem sobra falsa, múltiplas entradas, conversão GR, validações, imutabilidade e emissão WebSocket.
@@ -306,6 +349,9 @@ Cobertura atual: **36 testes**, incluindo:
 - Dashboard: totais diários, consolidação semanal, filtros, fechamentos separados e paginação.
 - Temas: tema natal persistido, partículas e redução de movimento, assets e páginas.
 - Segurança: alteração de fechamento encerrado, valores inválidos, integridade de movimentações e fechamento simultâneo.
+- Autenticação e autorização: proteção de páginas/APIs, CSRF, regeneração de sessão, logout, expiração, revogação, mensagens genéricas, bloqueio por tentativas, usuário inativo, troca obrigatória de senha, Argon2id, perfis admin/operador, último administrador, gestão de usuários e auditoria sem segredos.
+- WebSocket autenticado: recusa sem sessão, isolamento de escopos por perfil e desconexão imediata na revogação.
+- Temas, navegação e PWA: quatro itens principais + menu de três pontos, itens filtrados por permissão, cinco temas com modos claro/escuro, partículas e `prefers-reduced-motion`, service worker v4 sem cache privado, backup de migração e provisionamento do admin via ambiente/CLI.
 
 ### Screenshots reais
 
@@ -328,7 +374,8 @@ As imagens em `docs/screenshots/` foram capturadas da aplicação executando sob
 
 - **Novas regras de negócio:** implementar em serviços (`services/`) e manter rotas finas.
 - **Novas tabelas/colunas:** adicionar models e entradas em `MIGRATIONS` usando `ALTER TABLE ... ADD COLUMN`; nunca recriar ou apagar dados existentes.
-- **Novos temas sazonais:** registrar o tema em `THEMES` (`static/js/common.js`), adicionar variáveis em `html[data-theme="..."]` no `app.css`, incluir a opção em `templates/settings.html` e, se houver partículas, usar a infraestrutura existente respeitando `prefers-reduced-motion`.
+- **Novos temas sazonais:** registrar o tema em `static/js/theme.js` (`THEMES` e, se houver partículas, `PARTICLE_PROFILES`), adicionar variáveis em `html[data-theme="..."]` no `app.css`, incluir a opção em `templates/settings.html` e usar a infraestrutura existente de partículas respeitando `prefers-reduced-motion` e o modo claro/escuro.
+- **Novas permissões:** declarar em `services/authorization.py`, aplicar `@permission_required` nas rotas/APIs e refletir o item em `services/navigation.py`; o backend continua sendo a fonte de verdade.
 - **Novos escopos em tempo real:** emitir via `emit_state` com escopo próprio e adicionar o listener em `App.live.onScopes`.
 - **Novos relatórios:** usar `ReportService` a partir do fechamento, nunca dos campos voláteis do produto.
 - **PWA:** ao adicionar assets estáticos relevantes, incluir no `PRECACHE` de `static/sw.js` e atualizar a versão do cache.

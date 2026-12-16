@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify, request
 
 from models.stock import StockEntry
+from services.authorization import permission_required
 from services.stock import OrderVolumeService, StockEntryService, StockError
 from utils.db import db
 from utils.http import payload
@@ -11,6 +12,7 @@ stock_bp = Blueprint("Estoque", __name__)
 
 
 @stock_bp.get("/entries")
+@permission_required("stock.view")
 def list_entries():
     try:
         data = StockEntryService().list(request.args)
@@ -20,6 +22,7 @@ def list_entries():
 
 
 @stock_bp.post("/entries")
+@permission_required("stock.create")
 def create_entry():
     try:
         entry = StockEntryService().create(payload())
@@ -49,6 +52,7 @@ def create_entry():
 
 
 @stock_bp.get("/entries/<int:entry_id>")
+@permission_required("stock.view")
 def entry_detail(entry_id):
     entry = db.session.get(StockEntry, entry_id)
     if entry is None:
@@ -57,6 +61,7 @@ def entry_detail(entry_id):
 
 
 @stock_bp.delete("/entries/<int:entry_id>")
+@permission_required("stock.view")
 def block_entry_changes(entry_id):
     entry = db.session.get(StockEntry, entry_id)
     if entry is None:
@@ -68,6 +73,7 @@ def block_entry_changes(entry_id):
 
 @stock_bp.put("/entries/<int:entry_id>")
 @stock_bp.patch("/entries/<int:entry_id>")
+@permission_required("stock.view")
 def block_entry_update(entry_id):
     entry = db.session.get(StockEntry, entry_id)
     if entry is None:
@@ -78,11 +84,13 @@ def block_entry_update(entry_id):
 
 
 @stock_bp.get("/orders")
+@permission_required("stock.view")
 def get_orders():
     return jsonify({"orders_quantity": OrderVolumeService().get()}), 200
 
 
 @stock_bp.post("/orders")
+@permission_required("stock.create")
 def set_orders():
     data = payload()
     if "orders" not in data:

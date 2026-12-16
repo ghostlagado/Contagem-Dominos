@@ -4,6 +4,8 @@
 	const state = {
 		detail: null,
 		modal: null,
+		canCorrect: document.body.dataset.canCorrect === '1',
+		canReports: document.body.dataset.canReports === '1',
 	};
 
 	const listEl = document.getElementById('history-list');
@@ -16,14 +18,16 @@
 
 	document.addEventListener('DOMContentLoaded', () => {
 		state.modal = new bootstrap.Modal(document.getElementById('detailModal'));
-		document.getElementById('toggle-correction').addEventListener('click', () => {
-			correctionForm.classList.toggle('d-none');
-		});
-		document.getElementById('cancel-correction').addEventListener('click', () => {
-			correctionForm.classList.add('d-none');
-			correctionForm.reset();
-		});
-		correctionForm.addEventListener('submit', submitCorrection);
+		if (correctionForm && document.getElementById('toggle-correction')) {
+			document.getElementById('toggle-correction').addEventListener('click', () => {
+				correctionForm.classList.toggle('d-none');
+			});
+			document.getElementById('cancel-correction').addEventListener('click', () => {
+				correctionForm.classList.add('d-none');
+				correctionForm.reset();
+			});
+			correctionForm.addEventListener('submit', submitCorrection);
+		}
 		App.live.onScopes(['history', 'reports'], () => {
 			loadList();
 			if (state.detail) {
@@ -96,9 +100,9 @@
 						<button class="btn btn-sm btn-primary" type="button" data-detail="${closing.id}">
 							<i class="bi bi-eye me-1"></i>Detalhes
 						</button>
-						<a class="btn btn-sm btn-outline-secondary" href="/relatorios?closing=${closing.id}">
+						${state.canReports ? `<a class="btn btn-sm btn-outline-secondary" href="/relatorios?closing=${closing.id}">
 							<i class="bi bi-file-earmark-text me-1"></i>Relatorio
-						</a>
+						</a>` : ''}
 					</div>
 				</div>
 			</div>
@@ -111,8 +115,12 @@
 		document.getElementById('detail-subtitle').textContent = '';
 		document.getElementById('detail-badges').innerHTML = '';
 		detailItems.innerHTML = '<tr><td colspan="7" class="text-center py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr>';
-		correctionsList.innerHTML = '';
-		correctionForm.classList.add('d-none');
+		if (correctionsList) {
+			correctionsList.innerHTML = '';
+		}
+		if (correctionForm) {
+			correctionForm.classList.add('d-none');
+		}
 
 		const result = await App.api(`/history/${id}`);
 		if (!result.ok) {
@@ -138,11 +146,16 @@
 			${closing.surplus_count > 0 ? `<span class="badge badge-soft-warning"><i class="bi bi-arrow-up-circle-fill me-1"></i>${closing.surplus_count} sobra(s)</span>` : ''}
 		`;
 
-		document.getElementById('detail-report-link').href = `/relatorios?closing=${closing.id}`;
+		const reportLink = document.getElementById('detail-report-link');
+		if (reportLink) {
+			reportLink.href = `/relatorios?closing=${closing.id}`;
+		}
 
 		detailItems.innerHTML = (closing.items || []).map((item) => itemHtml(item)).join('');
 		renderCorrections();
-		fillCorrectionProducts();
+		if (state.canCorrect) {
+			fillCorrectionProducts();
+		}
 	}
 
 	function itemHtml(item) {
@@ -182,6 +195,9 @@
 	}
 
 	function renderCorrections() {
+		if (!correctionsList) {
+			return;
+		}
 		const corrections = state.detail.corrections || [];
 		if (corrections.length === 0) {
 			correctionsList.innerHTML = '<div class="small text-secondary">Nenhuma correcao registrada.</div>';
@@ -202,6 +218,9 @@
 	}
 
 	function fillCorrectionProducts() {
+		if (!correctionProduct || !correctionQuantity || !correctionReason) {
+			return;
+		}
 		correctionProduct.innerHTML = (state.detail.items || []).map((item) => `
 			<option value="${item.product_id}">${App.escapeHtml(item.product_name)} (${item.unit})</option>
 		`).join('');

@@ -214,7 +214,9 @@
 			` \u00b7 ${App.cycleTypeLabel(last.type)} #${last.id}` +
 			` \u00b7 finalizado em ${App.formatDateTime(last.finished_at)}` +
 			` \u00b7 ${last.products_count} produto(s).`;
-		reportLink.href = `/relatorios?closing=${last.id}`;
+		if (reportLink) {
+			reportLink.href = `/relatorios?closing=${last.id}`;
+		}
 	}
 
 	function renderWeeklyNote() {

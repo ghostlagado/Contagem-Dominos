@@ -1,14 +1,32 @@
 from dotenv import load_dotenv
 
-load_dotenv()  # Load .env in debug mode
+load_dotenv()  # Carrega variaveis do arquivo .env quando presentes
 
+import getpass
 import os
+import secrets
+import sqlite3
+from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
-from flask import Flask, render_template, send_from_directory
+import click
+from flask import (
+    Flask,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    session,
+    url_for,
+)
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from models import (  # noqa: F401
+    AuditLog,
     Closing,
     ClosingItem,
     Correction,
@@ -16,9 +34,22 @@ from models import (  # noqa: F401
     Product,
     Setting,
     StockEntry,
+    User,
 )
+from services.audit import AuditService
+from services.auth import (
+    AuthService,
+    csrf_token,
+    csrf_valid,
+    get_current_user,
+)
+from services.authorization import permission_required, user_permissions
+from services.navigation import NavigationService
+from services.users import UserError, UserService
 from utils.blueprints import bps
 from utils.db import db
+from utils.http import is_api_request
+from utils.infos import PermissionDenied
 from utils.socket import socket
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -27,6 +58,29 @@ DEBUG = str(os.getenv("DEBUG"))
 DEBUG = True if DEBUG.upper() in ("TRUE", "YES") else False
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = os.getenv("PORT", 5000)
+
+PAGE_ENDPOINTS = {
+    "home": "count",
+    "calculator_page": "calc",
+    "history_page": "history",
+    "reports_page": "reports",
+    "products_page": "products",
+    "settings_page": "settings",
+    "stock_entries_page": "stock",
+    "dashboard_page": "dashboard",
+    "auth.change_password": "account",
+    "auth.change_password_submit": "account",
+}
+
+PUBLIC_ENDPOINTS = {
+    "static",
+    "offline_page",
+    "manifest",
+    "service_worker",
+    "auth.login",
+    "auth.login_submit",
+    "login_alias",
+}
 
 # O historico fechado e imutavel tambem no nivel do SQLite
 TRIGGER_RESETS = (
@@ -79,6 +133,7 @@ IMMUTABLE_TRIGGERS = (
         OR NEW.entered_unit != OLD.entered_unit
         OR COALESCE(NEW.note, '') != COALESCE(OLD.note, '')
         OR COALESCE(NEW.actor, '') != COALESCE(OLD.actor, '')
+        OR COALESCE(NEW.user_id, 0) != COALESCE(OLD.user_id, 0)
         OR NEW.occurred_at != OLD.occurred_at
         OR NEW.operational_date != OLD.operational_date
         OR NEW.created_at != OLD.created_at
@@ -176,11 +231,104 @@ MIGRATIONS = (
         "waste_estimated",
         "ALTER TABLE closing_item ADD COLUMN waste_estimated FLOAT",
     ),
+    (
+        "closing",
+        "opened_by_id",
+        "ALTER TABLE closing ADD COLUMN opened_by_id INTEGER",
+    ),
+    (
+        "closing",
+        "closed_by_id",
+        "ALTER TABLE closing ADD COLUMN closed_by_id INTEGER",
+    ),
+    (
+        "stock_entry",
+        "user_id",
+        "ALTER TABLE stock_entry ADD COLUMN user_id INTEGER",
+    ),
+    (
+        "correction",
+        "created_by_id",
+        "ALTER TABLE correction ADD COLUMN created_by_id INTEGER",
+    ),
 )
 
 
 def _default_db_uri():
     return "sqlite:///" + str(BASE_DIR / "instance" / "contagem.db")
+
+
+def _env_bool(name, default=False):
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return str(raw).strip().lower() in ("1", "true", "yes", "sim")
+
+
+def _sqlite_path(uri):
+    if not uri or not uri.startswith("sqlite:///"):
+        return None
+    path = uri[len("sqlite:///"):]
+    if not path or path == ":memory:":
+        return None
+    return Path(path)
+
+
+def _needs_migration(path):
+    """Detecta migracoes pendentes antes de alterar o banco existente."""
+    connection = sqlite3.connect(str(path))
+    try:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        if not tables:
+            return False
+        if "user" not in tables or "audit_log" not in tables:
+            return True
+        for table, column, _ in MIGRATIONS:
+            if table not in tables:
+                continue
+            columns = {
+                row[1]
+                for row in connection.execute(f"PRAGMA table_info({table})")
+            }
+            if columns and column not in columns:
+                return True
+        if "closing" in tables:
+            columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(closing)")
+            }
+            if "count_date" in columns and "operational_date" not in columns:
+                return True
+        return False
+    finally:
+        connection.close()
+
+
+def _backup_before_migrations(app):
+    """Copia o SQLite com backup API antes de qualquer migracao estrutural."""
+    path = _sqlite_path(app.config.get("SQLALCHEMY_DATABASE_URI"))
+    if path is None or not path.exists() or path.stat().st_size == 0:
+        return None
+    if not _needs_migration(path):
+        return None
+
+    backup_dir = path.parent / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = backup_dir / f"{path.stem}-{stamp}.db"
+    source = sqlite3.connect(str(path))
+    destination = sqlite3.connect(str(target))
+    try:
+        source.backup(destination)
+    finally:
+        destination.close()
+        source.close()
+    return target
 
 
 def _apply_migrations(connection):
@@ -281,6 +429,75 @@ def _install_triggers():
             connection.execute(text(statement))
 
 
+def _load_secret_key(app):
+    if app.config.get("SECRET_KEY"):
+        return
+    env_key = os.getenv("SECRET_KEY")
+    if env_key:
+        app.config["SECRET_KEY"] = env_key
+        return
+    if app.config.get("TESTING"):
+        app.config["SECRET_KEY"] = secrets.token_hex(32)
+        return
+    secret_file = Path(app.instance_path) / ".secret_key"
+    if secret_file.exists():
+        value = secret_file.read_text().strip()
+        if value:
+            app.config["SECRET_KEY"] = value
+            return
+    value = secrets.token_hex(32)
+    secret_file.write_text(value)
+    try:
+        os.chmod(secret_file, 0o600)
+    except OSError:
+        pass
+    app.config["SECRET_KEY"] = value
+
+
+def _configure_security(app):
+    app.config.setdefault("SESSION_COOKIE_HTTPONLY", True)
+    if not app.config.get("SESSION_COOKIE_SAMESITE"):
+        app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.config.setdefault("SESSION_COOKIE_NAME", "dominos_session")
+    if "SESSION_COOKIE_SECURE" not in app.config:
+        app.config["SESSION_COOKIE_SECURE"] = _env_bool(
+            "SESSION_COOKIE_SECURE",
+            str(os.getenv("FLASK_ENV", "")).lower() == "production",
+        )
+    if "PERMANENT_SESSION_LIFETIME" not in app.config:
+        minutes = int(os.getenv("SESSION_MINUTES", "60") or "60")
+        app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(
+            minutes=max(5, minutes)
+        )
+    app.config.setdefault("CSRF_ENABLED", True)
+    app.config.setdefault("LOGIN_MAX_ATTEMPTS", 5)
+    app.config.setdefault("LOGIN_WINDOW_MINUTES", 10)
+    _load_secret_key(app)
+
+
+def _provision_initial_admin(app):
+    """Provisiona o administrador inicial por ambiente, somente em banco sem usuarios."""
+    password = os.getenv("INITIAL_ADMIN_PASSWORD")
+    if not password:
+        return
+    username = os.getenv("INITIAL_ADMIN_USERNAME", "guilherme.breve")
+    with app.app_context():
+        if User.query.count() > 0:
+            return
+        try:
+            user = UserService.provision_admin(
+                username, password, temporary=True
+            )
+            app.logger.warning(
+                "Administrador inicial provisionado via ambiente: %s (troca de senha obrigatoria)",
+                user.username,
+            )
+        except UserError as error:
+            raise RuntimeError(
+                "Falha ao provisionar administrador inicial: " + error.message
+            )
+
+
 def create_app(config=None):
     app = Flask(__name__, instance_relative_config=True)
     app.config["SQLALCHEMY_DATABASE_URI"] = (
@@ -291,6 +508,7 @@ def create_app(config=None):
     if config:
         app.config.update(config)
 
+    _configure_security(app)
     os.makedirs(app.instance_path, exist_ok=True)
 
     socket.init_app(app=app)
@@ -299,37 +517,147 @@ def create_app(config=None):
     for blueprint in bps:
         app.register_blueprint(blueprint, url_prefix=bps[blueprint])
 
+    @app.before_request
+    def security_guard():
+        endpoint = request.endpoint
+        if endpoint == "static":
+            return None
+
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and not csrf_valid():
+            AuditService.log(
+                "csrf.rejected",
+                "denied",
+                actor=session.get("uid") or "anonimo",
+                target_type="route",
+                target_id=request.path,
+                details={"method": request.method},
+                ip=request.remote_addr,
+            )
+            if is_api_request():
+                return jsonify({
+                    "ok": False,
+                    "msg": "Sessão inválida ou token CSRF ausente. Recarregue a página.",
+                    "status": "CSRFError",
+                }), 403
+            return render_template(
+                "403.html",
+                message="Sessão inválida ou token CSRF ausente. Recarregue a página e tente novamente.",
+            ), 403
+
+        user = None
+        if session.get("uid"):
+            user = AuthService.load_request_user()
+        g.user = user
+
+        if endpoint in PUBLIC_ENDPOINTS:
+            return None
+
+        if user is None:
+            if is_api_request():
+                AuditService.log(
+                    "access.unauthorized",
+                    "denied",
+                    actor="anonimo",
+                    target_type="route",
+                    target_id=request.path,
+                    details={"method": request.method},
+                    ip=request.remote_addr,
+                )
+                return PermissionDenied("Autenticação obrigatória.")
+            next_url = request.full_path if request.query_string else request.path
+            return redirect(url_for("auth.login", next=next_url))
+
+        if user.must_change_password and endpoint not in (
+            "auth.change_password",
+            "auth.change_password_submit",
+            "auth.logout",
+        ):
+            if is_api_request():
+                return jsonify({
+                    "ok": False,
+                    "msg": "Altere sua senha para continuar.",
+                    "status": "PasswordChangeRequired",
+                }), 403
+            return redirect(url_for("auth.change_password"))
+        return None
+
+    @app.after_request
+    def security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
+        path = request.path
+        if (
+            path != "/offline"
+            and not path.startswith("/static/")
+            and path not in ("/manifest.json", "/sw.js")
+        ):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+        return response
+
+    @app.context_processor
+    def inject_navigation():
+        user = getattr(g, "user", None)
+        active = PAGE_ENDPOINTS.get(request.endpoint)
+        current = UserService.serialize(user) if user is not None else None
+        return {
+            "current_user": current,
+            "navigation": NavigationService.for_user(user, active=active),
+            "csrf_token_value": csrf_token() if user is not None else "",
+            "can": lambda permission: permission in user_permissions(user),
+            "is_admin": bool(user is not None and user.role == "admin"),
+        }
+
     @app.get("/")
+    @permission_required("count.view", api=False)
     def home():
         return render_template("index.html", active="count")
 
     @app.get("/calculadora")
+    @permission_required("calc.use", api=False)
     def calculator_page():
         return render_template("calc.html", active="calc")
 
     @app.get("/historico")
+    @permission_required("history.view", api=False)
     def history_page():
         return render_template("history.html", active="history")
 
     @app.get("/relatorios")
+    @permission_required("reports.view", api=False)
     def reports_page():
         return render_template("reports.html", active="reports")
 
     @app.get("/produtos")
+    @permission_required("products.manage", api=False)
     def products_page():
         return render_template("products.html", active="products")
 
     @app.get("/configuracoes")
+    @permission_required("settings.manage", api=False)
     def settings_page():
         return render_template("settings.html", active="settings")
 
     @app.get("/entradas")
+    @permission_required("stock.view", api=False)
     def stock_entries_page():
         return render_template("stock.html", active="stock")
 
     @app.get("/dashboard")
+    @permission_required("dashboard.view", api=False)
     def dashboard_page():
         return render_template("dashboard.html", active="dashboard")
+
+    @app.get("/login")
+    def login_alias():
+        next_url = request.args.get("next")
+        if next_url:
+            return redirect(url_for("auth.login", next=quote(next_url)))
+        return redirect(url_for("auth.login"))
 
     @app.get("/offline")
     def offline_page():
@@ -352,11 +680,40 @@ def create_app(config=None):
         response.headers["Cache-Control"] = "no-cache"
         return response
 
+    @app.cli.command("init-admin")
+    @click.option(
+        "--username",
+        default="guilherme.breve",
+        show_default=True,
+        help="Identificador do administrador inicial.",
+    )
+    @click.option(
+        "--temporary",
+        is_flag=True,
+        help="Exige definicao de nova senha no primeiro acesso.",
+    )
+    def init_admin_command(username, temporary):
+        """Provisiona o administrador inicial sem senha fixa no codigo."""
+        password = getpass.getpass("Senha do administrador: ")
+        confirm = getpass.getpass("Confirme a senha: ")
+        if password != confirm:
+            raise click.ClickException("As senhas informadas nao conferem.")
+        with app.app_context():
+            try:
+                user = UserService.provision_admin(
+                    username, password, temporary=temporary
+                )
+            except UserError as error:
+                raise click.ClickException(error.message)
+            click.echo(f"Administrador provisionado com sucesso: {user.username}")
+
     with app.app_context():
+        _backup_before_migrations(app)
         db.create_all()
         _migrate_schema()
         _install_triggers()
 
+    _provision_initial_admin(app)
     return app
 
 

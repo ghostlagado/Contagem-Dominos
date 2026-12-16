@@ -2,6 +2,8 @@ from models.product import Product
 from models.counting import Closing, ClosingItem, Correction
 from models.setting import Setting
 from models.stock import StockEntry, OrderVolume
+from models.user import User
+from models.audit import AuditLog
 
 __all__ = [
     "Product",
@@ -11,4 +13,6 @@ __all__ = [
     "Setting",
     "StockEntry",
     "OrderVolume",
+    "User",
+    "AuditLog",
 ]

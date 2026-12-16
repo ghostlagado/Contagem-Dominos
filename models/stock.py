@@ -28,6 +28,9 @@ class StockEntry(db.Model):
 
     note = db.Column(db.Text, nullable=True)
     actor = db.Column(db.String(80), nullable=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("user.id"), nullable=True, index=True
+    )
 
     occurred_at = db.Column(db.DateTime(timezone=True), nullable=False)
     created_at = db.Column(

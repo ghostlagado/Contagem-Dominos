@@ -27,12 +27,18 @@ class SystemTestCase(unittest.TestCase):
         db_path = os.path.join(self.tempdir.name, "test.db")
         self.app = create_app({
             "TESTING": True,
+            "CSRF_ENABLED": False,
             "SQLALCHEMY_DATABASE_URI": "sqlite:///" + db_path,
         })
         self.client = self.app.test_client()
         os.environ["COUNT_DATE"] = MONDAY
 
         with self.app.app_context():
+            from services.users import UserService
+
+            UserService.provision_admin(
+                "guilherme.breve", "SenhaSegura#2026", temporary=False
+            )
             db.session.add_all([
                 Product(name="Mussarela", unit="KG", repeat="daily", od_quantity=10.0),
                 Product(name="Farinha", unit="KG", repeat="weekly", od_quantity=20.0),
@@ -40,6 +46,17 @@ class SystemTestCase(unittest.TestCase):
                 Product(name="Presunto", unit="KG", repeat="daily"),
             ])
             db.session.commit()
+        response = self.login(self.client)
+        self.assertEqual(response.status_code, 302)
+
+    def login(self, client):
+        return client.post(
+            "/auth/login",
+            data={
+                "username": "guilherme.breve",
+                "password": "SenhaSegura#2026",
+            },
+        )
 
     def tearDown(self):
         with self.app.app_context():
@@ -751,7 +768,7 @@ class SystemTestCase(unittest.TestCase):
 
         service_worker = self.client.get("/sw.js").get_data(as_text=True)
         self.assertIn("CACHE_NAME", service_worker)
-        self.assertIn("dominos-static-v3", service_worker)
+        self.assertIn("dominos-static-v4", service_worker)
         self.assertIn("request.mode === 'navigate'", service_worker)
         self.assertNotIn("'/count'", service_worker)
         self.assertEqual(
@@ -832,10 +849,22 @@ class MigrationTestCase(unittest.TestCase):
 
         config = {
             "TESTING": True,
+            "CSRF_ENABLED": False,
             "SQLALCHEMY_DATABASE_URI": "sqlite:///" + db_path,
         }
         app = create_app(config)
         client = app.test_client()
+        with app.app_context():
+            from services.users import UserService
+
+            UserService.provision_admin(
+                "guilherme.breve", "SenhaSegura#2026", temporary=False
+            )
+        response = client.post(
+            "/auth/login",
+            data={"username": "guilherme.breve", "password": "SenhaSegura#2026"},
+        )
+        self.assertEqual(response.status_code, 302)
 
         with app.app_context():
             product_columns = {

@@ -8,9 +8,11 @@
 		<h4 class="mb-1">Histórico de contagens</h4>
 		<div class="small text-secondary">Fechamentos imutaveis, inclusive quando houver mais de um ciclo diario na mesma data. Consulte os dados registrados de cada fechamento.</div>
 	</div>
+	{% if can('reports.view') %}
 	<a href="/relatorios" class="btn btn-outline-secondary btn-sm">
 		<i class="bi bi-file-earmark-text me-1"></i>Relatorios
 	</a>
+	{% endif %}
 </div>
 
 <div class="row g-3" id="history-list">
@@ -56,6 +58,7 @@
 					</table>
 				</div>
 
+				{% if can('history.correct') %}
 				<div class="card mt-3">
 					<div class="card-header bg-body d-flex justify-content-between align-items-center">
 						<span><i class="bi bi-journal-plus me-1"></i>Eventos de correcao</span>
@@ -93,11 +96,14 @@
 						</form>
 					</div>
 				</div>
+				{% endif %}
 			</div>
 			<div class="modal-footer">
+				{% if can('reports.view') %}
 				<a class="btn btn-outline-secondary" id="detail-report-link" href="/relatorios">
 					<i class="bi bi-file-earmark-text me-1"></i>Relatorio Pulse
 				</a>
+				{% endif %}
 				<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
 			</div>
 		</div>

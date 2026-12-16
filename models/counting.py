@@ -56,6 +56,13 @@ class Closing(db.Model):
     default_pct = db.Column(db.Float, nullable=True)
     entries_count = db.Column(db.Integer, nullable=True)
 
+    opened_by_id = db.Column(
+        db.Integer, db.ForeignKey("user.id"), nullable=True
+    )
+    closed_by_id = db.Column(
+        db.Integer, db.ForeignKey("user.id"), nullable=True
+    )
+
     items = db.relationship(
         "ClosingItem",
         backref="closing",
@@ -134,6 +141,10 @@ class Correction(db.Model):
 
     quantity = db.Column(db.Float, nullable=False)
     reason = db.Column(db.Text, nullable=True)
+
+    created_by_id = db.Column(
+        db.Integer, db.ForeignKey("user.id"), nullable=True
+    )
 
     created_at = db.Column(
         db.DateTime(timezone=True),

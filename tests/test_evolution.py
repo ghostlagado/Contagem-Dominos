@@ -21,11 +21,17 @@ class EvolutionTestCase(unittest.TestCase):
         db_path = os.path.join(self.tempdir.name, "evolution.db")
         self.app = create_app({
             "TESTING": True,
+            "CSRF_ENABLED": False,
             "SQLALCHEMY_DATABASE_URI": "sqlite:///" + db_path,
         })
         self.client = self.app.test_client()
         os.environ["COUNT_DATE"] = MONDAY
         with self.app.app_context():
+            from services.users import UserService
+
+            UserService.provision_admin(
+                "guilherme.breve", "SenhaSegura#2026", temporary=False
+            )
             db.session.add_all([
                 Product(name="Mussarela", unit="KG", repeat="daily", od_quantity=10.0),
                 Product(name="Presunto", unit="KG", repeat="daily", od_quantity=5.0),
@@ -33,6 +39,17 @@ class EvolutionTestCase(unittest.TestCase):
                 Product(name="Farinha", unit="KG", repeat="weekly", od_quantity=20.0),
             ])
             db.session.commit()
+        response = self.login(self.client)
+        self.assertEqual(response.status_code, 302)
+
+    def login(self, client):
+        return client.post(
+            "/auth/login",
+            data={
+                "username": "guilherme.breve",
+                "password": "SenhaSegura#2026",
+            },
+        )
 
     def tearDown(self):
         with self.app.app_context():
@@ -93,7 +110,7 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertEqual(entry["product_name"], "Mussarela")
         self.assertEqual(entry["closing_id"], cycle["id"])
         self.assertEqual(entry["operational_date"], MONDAY)
-        self.assertEqual(entry["actor"], "operacao-local")
+        self.assertEqual(entry["actor"], "guilherme.breve")
 
         item = self.product_from_count("Mussarela")
         self.assertEqual(item["entries_quantity"], 135.0)
@@ -484,12 +501,14 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertIn("Natal Domino", settings)
         self.assertIn('id="default-pct"', settings)
 
+        theme_js = self.client.get("/static/js/theme.js").get_data(as_text=True)
+        self.assertIn("christmas:", theme_js)
+        self.assertIn("prefersReducedMotion", theme_js)
+        self.assertIn("dominos-theme", theme_js)
+        self.assertIn("prefers-reduced-motion", theme_js)
         common = self.client.get("/static/js/common.js").get_data(as_text=True)
-        self.assertIn("christmas:", common)
-        self.assertIn("prefersReducedMotion", common)
-        self.assertIn("syncThemeParticles", common)
-        self.assertIn("dominos-theme", common)
-        self.assertIn("prefers-reduced-motion", common)
+        self.assertIn("DominosTheme", common)
+        self.assertIn("csrfToken", common)
 
         css = self.client.get("/static/css/app.css").get_data(as_text=True)
         self.assertIn('html[data-theme="christmas"]', css)
@@ -500,7 +519,7 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertIn(".app-navbar::after", css)
 
         sw = self.client.get("/sw.js").get_data(as_text=True)
-        self.assertIn("dominos-static-v3", sw)
+        self.assertIn("dominos-static-v4", sw)
         self.assertIn("/static/js/stock.js", sw)
         self.assertIn("/static/js/dashboard.js", sw)
 
@@ -534,6 +553,7 @@ class EvolutionTestCase(unittest.TestCase):
 
         def worker():
             client = self.app.test_client()
+            self.assertEqual(self.login(client).status_code, 302)
             barrier.wait()
             status = client.post("/count/close", json={"confirm": True}).status_code
             statuses.append(status)

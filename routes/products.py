@@ -4,6 +4,7 @@ from sqlalchemy import func
 from models.counting import ClosingItem
 from models.product import Product
 from models.stock import StockEntry
+from services.authorization import permission_required
 from utils.counting import (
     REPEATS,
     UNITS,
@@ -57,6 +58,7 @@ def _parse_consumption_reference(raw):
 
 
 @products_bp.get("")
+@permission_required("products.view")
 def get():
     query = Product.query
     term = (rq.args.get("q") or "").strip().lower()
@@ -70,6 +72,7 @@ def get():
 
 
 @products_bp.post("")
+@permission_required("products.manage")
 def create():
     data = payload()
     name = str(data.get("name") or "").strip()
@@ -125,6 +128,7 @@ def create():
 
 
 @products_bp.patch("")
+@permission_required("products.manage")
 def update():
     data = payload()
     product = _find(rq.args.get("id") or data.get("id"))
@@ -185,6 +189,7 @@ def update():
 
 
 @products_bp.delete("")
+@permission_required("products.manage")
 def delete():
     product = _find(rq.args.get("id"))
     if product is None:

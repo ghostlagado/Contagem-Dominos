@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify
 
 from models.counting import Closing
+from services.authorization import permission_required
 from services.closing import ClosingService
 from utils.counting import (
     ClosingError,
@@ -22,6 +23,7 @@ def _get_closing(closing_id):
 
 
 @history_bp.get("")
+@permission_required("history.view")
 def list_closings():
     closings = (
         Closing.query.filter_by(status="closed")
@@ -36,6 +38,7 @@ def list_closings():
 
 
 @history_bp.get("/<int:closing_id>")
+@permission_required("history.view")
 def detail(closing_id):
     closing = _get_closing(closing_id)
     if closing is None:
@@ -48,6 +51,7 @@ def detail(closing_id):
 
 
 @history_bp.post("/<int:closing_id>/corrections")
+@permission_required("history.correct")
 def create_correction(closing_id):
     closing = _get_closing(closing_id)
     if closing is None:

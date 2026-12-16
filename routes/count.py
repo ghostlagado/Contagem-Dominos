@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify
 
+from services.authorization import permission_required
 from services.closing import ClosingService
 from services.consumption import get_default_pct
 from services.counting import CountingService
@@ -13,11 +14,13 @@ count_bp = Blueprint("Contagem", __name__)
 
 
 @count_bp.get("")
+@permission_required("count.view")
 def info():
     return jsonify(CountingService().info()), 200
 
 
 @count_bp.post("/open")
+@permission_required("count.edit")
 def open_cycle_route():
     data = payload()
     requested = data.get("type") if "type" in data else None
@@ -44,6 +47,7 @@ def open_cycle_route():
 
 
 @count_bp.patch("/item/<int:product_id>")
+@permission_required("count.edit")
 def update_item(product_id):
     try:
         product = CountingService().update_item(product_id, payload())
@@ -70,6 +74,7 @@ def update_item(product_id):
 
 
 @count_bp.get("/orders")
+@permission_required("count.view")
 def get_orders():
     day = current_count_date()
     return jsonify({
@@ -81,6 +86,7 @@ def get_orders():
 
 
 @count_bp.post("/orders")
+@permission_required("count.edit")
 def set_orders():
     data = payload()
     if "orders" not in data:
@@ -120,6 +126,7 @@ def set_orders():
 
 
 @count_bp.post("/close")
+@permission_required("count.edit")
 def close():
     data = payload()
     confirmed = str(data.get("confirm", "")).strip().lower()

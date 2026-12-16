@@ -1,4 +1,5 @@
 from routes import (
+    auth,
     calc,
     count,
     dashboard,
@@ -7,9 +8,12 @@ from routes import (
     reports,
     settings,
     stock,
+    users,
 )
 
 bps = {
+    auth.auth_bp: "/auth",
+    users.users_bp: "/users",
     products.products_bp: "/products",
     calc.calc_bp: "/calc",
     count.count_bp: "/count",

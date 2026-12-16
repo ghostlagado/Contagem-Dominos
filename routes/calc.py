@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify
 
+from services.authorization import permission_required
 from utils.counting import parse_float
 from utils.http import payload
 from utils.infos import BadRequest
@@ -8,6 +9,7 @@ calc_bp = Blueprint("Calculadora", __name__)
 
 
 @calc_bp.post("")
+@permission_required("calc.use")
 def calc():
     data = payload()
     old_n, error = parse_float(data.get("old"))

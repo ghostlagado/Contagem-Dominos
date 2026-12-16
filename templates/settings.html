@@ -59,6 +59,39 @@
 
 <div class="card shadow-sm mb-3">
 	<div class="card-header bg-body">
+		<i class="bi bi-circle-half me-1"></i>Modo de exibicao
+	</div>
+	<div class="card-body">
+		<p class="small text-secondary">
+			Escolha entre claro e escuro de forma independente do tema. A preferencia fica salva neste dispositivo e e aplicada imediatamente.
+		</p>
+		<div class="mode-options" id="mode-options" role="radiogroup" aria-label="Modo de exibicao">
+			<label class="mode-option" data-mode-value="light">
+				<input class="form-check-input" type="radio" name="mode" value="light">
+				<i class="bi bi-sun-fill me-1"></i>
+				<span class="fw-semibold">Claro</span>
+				<span class="d-block text-secondary theme-option__hint">Superficies claras com contraste alto para ambientes iluminados.</span>
+			</label>
+			<label class="mode-option" data-mode-value="dark">
+				<input class="form-check-input" type="radio" name="mode" value="dark">
+				<i class="bi bi-moon-stars-fill me-1"></i>
+				<span class="fw-semibold">Escuro</span>
+				<span class="d-block text-secondary theme-option__hint">Superficies escuras confortaveis para uso noturno na operacao.</span>
+			</label>
+		</div>
+		<hr>
+		<div class="form-check form-switch">
+			<input class="form-check-input" type="checkbox" role="switch" id="particles-toggle" aria-describedby="particles-help">
+			<label class="form-check-label fw-semibold" for="particles-toggle">Efeitos visuais e particulas do tema</label>
+			<div class="form-text" id="particles-help">
+				Particulas leves e decorativas, sem bloquear cliques ou leitura. Sao desativadas automaticamente quando o aparelho pede movimento reduzido.
+			</div>
+		</div>
+	</div>
+</div>
+
+<div class="card shadow-sm mb-3">
+	<div class="card-header bg-body">
 		<i class="bi bi-graph-up-arrow me-1"></i>Analise de consumo
 	</div>
 	<div class="card-body">
@@ -112,8 +145,143 @@
 		</div>
 	</div>
 </div>
+
+{% if is_admin %}
+<div class="card shadow-sm mt-4" id="usuarios">
+	<div class="card-header bg-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+		<span><i class="bi bi-people me-1"></i>Gestão de usuários</span>
+		<button class="btn btn-sm btn-primary" type="button" id="new-user-button">
+			<i class="bi bi-person-plus me-1"></i>Novo usuário
+		</button>
+	</div>
+	<div class="card-body">
+		<p class="small text-secondary">
+			Administradores possuem acesso completo. Operadores realizam contagem, calculadora, historico e entradas, sem acesso a configuracoes administrativas.
+		</p>
+		<div class="table-responsive">
+			<table class="table table-sm align-middle" id="users-table">
+				<thead>
+					<tr>
+						<th scope="col">Usuário</th>
+						<th scope="col">Perfil</th>
+						<th scope="col">Status</th>
+						<th scope="col">Criado em</th>
+						<th scope="col">Último acesso</th>
+						<th scope="col" class="text-end">Ações</th>
+					</tr>
+				</thead>
+				<tbody id="users-body">
+					<tr><td colspan="6" class="text-center py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando usuários...</td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="card shadow-sm mt-4" id="auditoria">
+	<div class="card-header bg-body">
+		<i class="bi bi-shield-check me-1"></i>Auditoria recente
+	</div>
+	<div class="card-body">
+		<div class="small text-secondary mb-2">
+			Eventos de login, logout, gestão de usuários, configurações e tentativas de acesso negadas. Senhas e tokens nunca sao registrados.
+		</div>
+		<div class="table-responsive">
+			<table class="table table-sm align-middle mb-0">
+				<thead>
+					<tr>
+						<th scope="col">Data/hora</th>
+						<th scope="col">Ator</th>
+						<th scope="col">Ação</th>
+						<th scope="col">Resultado</th>
+						<th scope="col">Detalhes</th>
+					</tr>
+				</thead>
+				<tbody id="audit-body">
+					<tr><td colspan="5" class="text-center py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando eventos...</td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="modal fade" id="userModal" tabindex="-1" aria-labelledby="user-modal-title" aria-hidden="true">
+	<div class="modal-dialog modal-dialog-centered">
+		<div class="modal-content">
+			<form id="user-form">
+				<div class="modal-header">
+					<h5 class="modal-title" id="user-modal-title">Novo usuário</h5>
+					<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+				</div>
+				<div class="modal-body">
+					<input type="hidden" id="user-id">
+					<div class="mb-3">
+						<label for="user-username" class="form-label">Usuário</label>
+						<input id="user-username" class="form-control" type="text" minlength="3" maxlength="80" autocomplete="off" required>
+						<div class="form-text">Minusculas, numeros, ponto, hifen ou sublinhado.</div>
+					</div>
+					<div class="mb-3">
+						<label for="user-display-name" class="form-label">Nome de exibição</label>
+						<input id="user-display-name" class="form-control" type="text" maxlength="120" autocomplete="off">
+					</div>
+					<div class="mb-3">
+						<label for="user-role" class="form-label">Perfil</label>
+						<select id="user-role" class="form-select">
+							<option value="operator">Operador</option>
+							<option value="admin">Administrador</option>
+						</select>
+					</div>
+					<div class="mb-3" id="user-password-group">
+						<label for="user-password" class="form-label">Senha inicial</label>
+						<input id="user-password" class="form-control" type="password" minlength="12" autocomplete="new-password">
+						<div class="form-text">Minimo de 12 caracteres com maiuscula, minuscula, numero e caractere especial. A troca sera exigida no primeiro acesso.</div>
+					</div>
+					<div class="form-check form-switch" id="user-active-group">
+						<input class="form-check-input" type="checkbox" role="switch" id="user-active" checked>
+						<label class="form-check-label" for="user-active">Usuário ativo</label>
+					</div>
+					<div class="alert alert-danger d-none mt-3 mb-0" id="user-form-error" role="alert"></div>
+				</div>
+				<div class="modal-footer">
+					<button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+					<button class="btn btn-primary" type="submit" id="user-save-button">
+						<span class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
+						Salvar
+					</button>
+				</div>
+			</form>
+		</div>
+	</div>
+</div>
+
+<div class="modal fade" id="resetModal" tabindex="-1" aria-labelledby="reset-modal-title" aria-hidden="true">
+	<div class="modal-dialog modal-dialog-centered">
+		<div class="modal-content">
+			<form id="reset-form">
+				<div class="modal-header">
+					<h5 class="modal-title" id="reset-modal-title">Redefinir senha</h5>
+					<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+				</div>
+				<div class="modal-body">
+					<input type="hidden" id="reset-user-id">
+					<p class="small text-secondary" id="reset-user-label"></p>
+					<label for="reset-password" class="form-label">Nova senha</label>
+					<input id="reset-password" class="form-control" type="password" minlength="12" autocomplete="new-password" required>
+					<div class="form-text">A troca sera exigida no próximo acesso e as sessões abertas do usuário serão encerradas.</div>
+					<div class="alert alert-danger d-none mt-3 mb-0" id="reset-form-error" role="alert"></div>
+				</div>
+				<div class="modal-footer">
+					<button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+					<button class="btn btn-warning" type="submit">Redefinir senha</button>
+				</div>
+			</form>
+		</div>
+	</div>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/settings.js') }}"></script>
+{% if is_admin %}<script src="{{ url_for('static', filename='js/users.js') }}"></script>{% endif %}
 {% endblock %}

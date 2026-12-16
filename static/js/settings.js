@@ -14,12 +14,75 @@
 	const cutoffInput = document.getElementById('cutoff');
 	const defaultPctInput = document.getElementById('default-pct');
 	const themeOptions = document.getElementById('theme-options');
+	const modeOptions = document.getElementById('mode-options');
+	const particlesToggle = document.getElementById('particles-toggle');
 
 	document.addEventListener('DOMContentLoaded', () => {
 		saveButton.addEventListener('click', save);
 		initTheme();
+		initMode();
+		initParticles();
+		if (window.DominosTheme) {
+			DominosTheme.onChange(() => {
+				syncThemeSelection(App.currentTheme());
+				syncModeSelection(App.currentMode());
+				if (particlesToggle) {
+					particlesToggle.checked = App.particlesEnabled();
+				}
+			});
+		}
 		load();
 	});
+
+	/* Modo claro/escuro independente do tema escolhido. */
+	function initMode() {
+		if (!modeOptions) {
+			return;
+		}
+		const current = App.currentMode();
+		modeOptions.querySelectorAll('input[name="mode"]').forEach((input) => {
+			input.checked = input.value === current;
+			input.addEventListener('change', () => {
+				if (!input.checked) {
+					return;
+				}
+				App.applyMode(input.value);
+				syncModeSelection(App.currentMode());
+				App.toast('Modo de exibicao aplicado.', 'success', 2000);
+			});
+		});
+		syncModeSelection(current);
+	}
+
+	function syncModeSelection(value) {
+		if (!modeOptions) {
+			return;
+		}
+		modeOptions.querySelectorAll('.mode-option').forEach((option) => {
+			const selected = option.dataset.modeValue === value;
+			option.classList.toggle('is-selected', selected);
+			const input = option.querySelector('input');
+			if (input) {
+				input.checked = selected;
+			}
+		});
+	}
+
+	/* Ativa/desativa particulas sem afetar tema ou modo. */
+	function initParticles() {
+		if (!particlesToggle) {
+			return;
+		}
+		particlesToggle.checked = App.particlesEnabled();
+		particlesToggle.addEventListener('change', () => {
+			App.setParticlesEnabled(particlesToggle.checked);
+			App.toast(
+				particlesToggle.checked ? 'Efeitos visuais ativados.' : 'Efeitos visuais desativados.',
+				'success',
+				2000
+			);
+		});
+	}
 
 	/* Sincroniza os radios com o tema ativo e aplica a escolha na hora. */
 	function initTheme() {

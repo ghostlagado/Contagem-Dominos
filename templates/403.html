@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}Acesso negado{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-5">
+	<div class="col-md-7 col-lg-5">
+		<div class="card shadow-sm text-center">
+			<div class="card-body py-5">
+				<i class="bi bi-shield-lock-fill text-danger" style="font-size: 3rem;"></i>
+				<h4 class="mt-3 mb-2">Acesso negado</h4>
+				<p class="text-secondary mb-4">
+					{{ message or 'Voce nao tem permissao para acessar esta area ou sua sessao nao e mais valida.' }}
+				</p>
+				<div class="d-flex flex-wrap justify-content-center gap-2">
+					<a class="btn btn-primary" href="/">Ir para a contagem</a>
+					{% if not current_user %}
+					<a class="btn btn-outline-secondary" href="/auth/login">Entrar novamente</a>
+					{% endif %}
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+{% endblock %}

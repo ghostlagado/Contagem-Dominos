@@ -431,7 +431,7 @@ def cycle_tolerance(cycle):
     return parsed if parsed else get_tolerance()
 
 
-def open_cycle(requested_type=None):
+def open_cycle(requested_type=None, user_id=None):
     """Abre um novo ciclo respeitando as regras diaria/semanal."""
     from models.counting import Closing
     from sqlalchemy.exc import IntegrityError
@@ -464,6 +464,7 @@ def open_cycle(requested_type=None):
         operational_date=day,
         status="open",
         tolerance_json=json.dumps(get_tolerance(), sort_keys=True),
+        opened_by_id=user_id,
     )
     db.session.add(cycle)
     try:
@@ -489,7 +490,7 @@ def open_cycle(requested_type=None):
     return cycle
 
 
-def close_cycle():
+def close_cycle(user_id=None):
     """Fecha o ciclo aberto em uma unica transacao SQLite (snapshot imutavel)."""
     from models.counting import Closing, ClosingItem
     from sqlalchemy.exc import IntegrityError, OperationalError
@@ -586,6 +587,7 @@ def close_cycle():
                 orders_quantity=orders,
                 default_pct=default_pct,
                 entries_count=entries_count,
+                closed_by_id=user_id,
             )
         )
         if transition.rowcount != 1:
@@ -651,7 +653,7 @@ def close_cycle():
         raise
 
 
-def add_correction(cycle, product_id, quantity, reason=None):
+def add_correction(cycle, product_id, quantity, reason=None, user_id=None):
     """Registra correcao como novo evento, sem tocar no fechamento original."""
     from models.counting import Correction
 
@@ -670,6 +672,7 @@ def add_correction(cycle, product_id, quantity, reason=None):
         product_name=item.product_name,
         quantity=quantity,
         reason=(reason or "").strip() or None,
+        created_by_id=user_id,
     )
     db.session.add(correction)
     db.session.commit()

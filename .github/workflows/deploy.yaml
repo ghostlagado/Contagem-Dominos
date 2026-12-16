@@ -1,0 +1,24 @@
+name: Deploy Dominos Contagem - Estoque 
+on:
+  push:
+    branches: [ "main" ] 
+
+jobs: 
+  deploy: 
+    runs-on: 
+      ubuntu-latest 
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: SSH Deploy
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            cd ${{ secrets.SSH_DEPLOY_PATH }}
+            sudo git pull origin main
+            sudo systemctl restart cont.service

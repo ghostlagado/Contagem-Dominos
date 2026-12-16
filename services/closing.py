@@ -10,14 +10,24 @@ from utils.counting import (
 from utils.db import db
 
 
+def _current_user_id():
+    try:
+        from services.auth import get_current_user
+
+        user = get_current_user()
+        return user.id if user is not None else None
+    except RuntimeError:
+        return None
+
+
 class ClosingService:
     @staticmethod
     def open(requested_type=None):
-        return open_cycle(requested_type)
+        return open_cycle(requested_type, user_id=_current_user_id())
 
     @staticmethod
     def close_current():
-        return close_cycle()
+        return close_cycle(user_id=_current_user_id())
 
     @staticmethod
     def add_correction(cycle, product_id, quantity, reason=None):
@@ -36,6 +46,7 @@ class ClosingService:
             product_name=item.product_name,
             quantity=quantity,
             reason=(reason or "").strip() or None,
+            created_by_id=_current_user_id(),
         )
         db.session.add(correction)
         db.session.commit()

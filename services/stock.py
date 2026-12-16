@@ -125,7 +125,14 @@ class StockEntryService:
         note = str(note).strip() if note is not None else ""
         if len(note) > 300:
             raise StockError("A observacao deve ter no maximo 300 caracteres.")
-        actor = data.get("actor")
+        user = None
+        try:
+            from services.auth import get_current_user
+
+            user = get_current_user()
+        except RuntimeError:
+            user = None
+        actor = user.username if user is not None else data.get("actor")
         actor = str(actor).strip()[:80] if actor else "operacao-local"
 
         occurred_at = _parse_occurred_at(data.get("occurred_at"))
@@ -141,6 +148,7 @@ class StockEntryService:
             entered_unit=entered_unit,
             note=note or None,
             actor=actor,
+            user_id=user.id if user is not None else None,
             occurred_at=occurred_at,
             operational_date=operational_date,
             closing_id=cycle.id if cycle else None,
@@ -166,6 +174,7 @@ class StockEntryService:
             "entered_unit": entry.entered_unit,
             "note": entry.note,
             "actor": entry.actor,
+            "user_id": entry.user_id,
             "occurred_at": iso(entry.occurred_at),
             "created_at": iso(entry.created_at),
             "operational_date": entry.operational_date.isoformat(),

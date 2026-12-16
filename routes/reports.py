@@ -1,6 +1,7 @@
 from flask import Blueprint, Response, jsonify
 
 from models.counting import Closing
+from services.authorization import permission_required
 from services.reports import ReportService
 from utils.db import db
 from utils.infos import Conflict, NotFound
@@ -32,6 +33,7 @@ def _csv_response(content, filename):
 
 
 @reports_bp.get("/<int:closing_id>")
+@permission_required("reports.view")
 def report(closing_id):
     closing, error = _closed_or_error(closing_id)
     if error:
@@ -40,6 +42,7 @@ def report(closing_id):
 
 
 @reports_bp.get("/<int:closing_id>/csv")
+@permission_required("reports.view")
 def report_csv(closing_id):
     closing, error = _closed_or_error(closing_id)
     if error:
@@ -52,6 +55,7 @@ def report_csv(closing_id):
 
 
 @reports_bp.get("/<int:closing_id>/pulse.csv")
+@permission_required("reports.view")
 def report_pulse_csv(closing_id):
     """Exportacao enxuta para lancamento manual no Pulse (Produto;OLD;Atual;Unidade)."""
     closing, error = _closed_or_error(closing_id)

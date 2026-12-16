@@ -1,4 +1,7 @@
-from flask import Blueprint, jsonify
+from flask import Blueprint, g, jsonify, request
+
+from services.audit import AuditService
+from services.authorization import permission_required
 
 from services.consumption import (
     DEFAULT_PCT,
@@ -30,6 +33,7 @@ def _cutoff_text():
 
 
 @settings_bp.get("")
+@permission_required("settings.manage")
 def get():
     return jsonify({
         "tolerance": get_tolerance(),
@@ -42,6 +46,7 @@ def get():
 
 
 @settings_bp.post("")
+@permission_required("settings.manage")
 def update():
     data = payload()
     if not isinstance(data, dict):
@@ -93,6 +98,19 @@ def update():
     save_tolerance(current)
     db.session.commit()
 
+    AuditService.log(
+        "settings.updated",
+        "success",
+        actor=g.user,
+        target_type="settings",
+        details={
+            "tolerance": current,
+            "cutoff": _cutoff_text(),
+            "default_pct": get_default_pct(),
+        },
+        ip=request.remote_addr,
+    )
+
     return jsonify({
         "ok": True,
         "msg": "Configuracoes salvas com sucesso",
@@ -101,3 +119,11 @@ def update():
         "cutoff": _cutoff_text(),
         "default_pct": get_default_pct(),
     }), 200
+
+
+@settings_bp.get("/audit")
+@permission_required("audit.view")
+def audit_recent():
+    """Lista eventos administrativos e de seguranca recentes (somente administradores)."""
+    limit = 100
+    return jsonify(AuditService.recent(limit=limit)), 200

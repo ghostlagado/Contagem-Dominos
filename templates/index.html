@@ -36,9 +36,11 @@
 		<a class="btn btn-sm btn-outline-secondary" href="/historico">
 			<i class="bi bi-clock-history me-1"></i>Historico
 		</a>
+		{% if can('reports.view') %}
 		<a class="btn btn-sm btn-dark" id="report-link" href="/relatorios">
 			<i class="bi bi-file-earmark-text me-1"></i>Relatorio Pulse
 		</a>
+		{% endif %}
 	</div>
 </div>
 
