@@ -1,8 +1,17 @@
 # Contagem Dominos
 
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-3.1-000000?logo=flask&logoColor=white)
+![SQLite](https://img.shields.io/badge/Database-SQLite-003B57?logo=sqlite&logoColor=white)
+![Realtime](https://img.shields.io/badge/Realtime-Flask--SocketIO-25A162)
+![PWA](https://img.shields.io/badge/App-PWA-5A0FC8)
+
+
 Aplicação web para contagem diária e semanal de estoque, controle de entradas, análise de consumo, fechamento auditável e geração de relatórios para lançamento manual no Pulse.
 
 Desenvolvida para a operação de uma loja Domino's, com foco em velocidade de lançamento, integridade dos dados e leitura clara de desperdícios e sobras.
+
+> **Estado do projeto:** aplicação web Flask com banco SQLite, autenticação obrigatória, perfis de acesso, histórico auditável e interface instalável como PWA. O repositório não contém configuração de Docker; a instalação documentada abaixo utiliza ambiente virtual Python.
 
 ![Tela de contagem diária](docs/screenshots/contagem-diaria.png)
 
