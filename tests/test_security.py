@@ -673,6 +673,13 @@ class SecurityTestCase(unittest.TestCase):
         self.assertIn('id="mode-options"', settings)
         self.assertIn('id="particles-toggle"', settings)
         self.assertIn('id="usuarios"', settings)
+        self.assertIn('settings-table-responsive', settings)
+        self.assertIn('id="users-table"', settings)
+        self.assertIn('id="audit-table"', settings)
+        users_js = admin.get("/static/js/users.js").get_data(as_text=True)
+        self.assertIn('data-label="Usuário"', users_js)
+        self.assertIn('data-label="Ações"', users_js)
+        self.assertIn('settings-table__value', users_js)
         for theme in ("blue", "red", "gradient", "christmas", "dark"):
             self.assertIn(f'data-theme-value="{theme}"', settings)
             self.assertIn(f'data-mode-value="light"', settings)
@@ -690,6 +697,10 @@ class SecurityTestCase(unittest.TestCase):
             self.assertIn(f"particle--{kind}", css)
         for animation in ("dominos-particle-snow", "dominos-particle-rise", "dominos-particle-float", "dominos-particle-glow"):
             self.assertIn(animation, css)
+
+        self.assertIn(".settings-table .btn", css)
+        self.assertIn(".settings-table td::before", css)
+        self.assertIn("@media (max-width: 767.98px)", css)
 
         theme_js = admin.get("/static/js/theme.js").get_data(as_text=True)
         for key in ("PARTICLE_PROFILES", "dominos-theme", "dominos-mode", "dominos-particles", "prefers-reduced-motion", "christmas:"):
@@ -709,7 +720,7 @@ class SecurityTestCase(unittest.TestCase):
         self.assertNotIn("mobile-dock", login_page)
 
         sw = admin.get("/sw.js").get_data(as_text=True)
-        self.assertIn("dominos-static-v5", sw)
+        self.assertIn("dominos-static-v6", sw)
         self.assertIn("/static/js/theme.js", sw)
         self.assertIn("request.mode === 'navigate'", sw)
         self.assertNotIn("'/count'", sw)

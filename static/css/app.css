@@ -339,6 +339,100 @@ html[data-theme="gradient"] .btn-primary:focus-visible {
 	margin-bottom: 0;
 }
 
+/* Containers de acao com rotulos acessiveis nao podem expandir a pagina. */
+.settings-table .btn {
+	position: relative;
+}
+
+/* Configuracoes: tabelas administrativas viram cards no mobile. */
+@media (max-width: 767.98px) {
+	.settings-table-responsive {
+		overflow: visible;
+	}
+
+	.settings-table {
+		display: block;
+		width: 100%;
+		min-width: 0;
+	}
+
+	.settings-table thead {
+		display: none;
+	}
+
+	.settings-table tbody {
+		display: flex;
+		flex-direction: column;
+		gap: 0.65rem;
+	}
+
+	.settings-table tr {
+		display: block;
+		padding: 0.65rem 0.75rem;
+		border: 1px solid var(--bs-border-color);
+		border-radius: 0.75rem;
+		background-color: var(--bs-secondary-bg);
+	}
+
+	.settings-table td {
+		display: grid;
+		grid-template-columns: minmax(84px, 34%) minmax(0, 1fr);
+		align-items: start;
+		gap: 0.6rem;
+		padding: 0.22rem 0;
+		border: 0;
+		text-align: right;
+	}
+
+	.settings-table td::before {
+		content: attr(data-label);
+		color: var(--bs-secondary-color);
+		font-size: 0.7rem;
+		font-weight: 600;
+		letter-spacing: 0.02em;
+		text-align: left;
+		text-transform: uppercase;
+	}
+
+	.settings-table td[colspan] {
+		display: block;
+		text-align: center;
+	}
+
+	.settings-table td[colspan]::before {
+		content: none;
+	}
+
+	.settings-table__value {
+		min-width: 0;
+		max-width: 100%;
+		justify-self: end;
+		text-align: right;
+	}
+
+	.settings-table td .settings-table__value.d-inline-flex {
+		justify-content: flex-end;
+	}
+
+	.settings-table .badge {
+		white-space: normal;
+	}
+
+	#audit-table td {
+		text-align: left;
+	}
+
+	#audit-table .settings-table__value {
+		justify-self: stretch;
+		text-align: left;
+	}
+
+	#audit-table code {
+		overflow-wrap: anywhere;
+		white-space: normal;
+	}
+}
+
 .table-products {
 	min-width: 860px;
 }

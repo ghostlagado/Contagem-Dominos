@@ -48,21 +48,27 @@
 		}
 		body.innerHTML = state.users.map((user) => `
 			<tr>
-				<td>
-					<div class="fw-semibold">${App.escapeHtml(user.display_name || user.username)}</div>
-					<div class="small text-secondary">@${App.escapeHtml(user.username)}</div>
-					${user.must_change_password ? '<span class="badge badge-soft-warning mt-1">Troca de senha pendente</span>' : ''}
+				<td data-label="Usuário">
+					<div class="settings-table__value">
+						<div class="fw-semibold">${App.escapeHtml(user.display_name || user.username)}</div>
+						<div class="small text-secondary">@${App.escapeHtml(user.username)}</div>
+						${user.must_change_password ? '<span class="badge badge-soft-warning mt-1">Troca de senha pendente</span>' : ''}
+					</div>
 				</td>
-				<td><span class="badge ${user.role === 'admin' ? 'badge-soft-primary' : 'badge-soft-secondary'}">${App.escapeHtml(user.role_label)}</span></td>
-				<td>
-					<span class="badge ${user.active ? 'badge-soft-success' : 'badge-soft-danger'}">
-						<i class="bi ${user.active ? 'bi-check-circle-fill' : 'bi-x-circle-fill'} me-1"></i>${user.active ? 'Ativo' : 'Inativo'}
-					</span>
+				<td data-label="Perfil">
+					<div class="settings-table__value"><span class="badge ${user.role === 'admin' ? 'badge-soft-primary' : 'badge-soft-secondary'}">${App.escapeHtml(user.role_label)}</span></div>
 				</td>
-				<td class="small text-secondary">${App.formatDateTime(user.created_at)}</td>
-				<td class="small text-secondary">${user.last_login_at ? App.formatDateTime(user.last_login_at) : 'Nunca acessou'}</td>
-				<td class="text-end">
-					<div class="d-inline-flex flex-wrap gap-1 justify-content-end">
+				<td data-label="Status">
+					<div class="settings-table__value">
+						<span class="badge ${user.active ? 'badge-soft-success' : 'badge-soft-danger'}">
+							<i class="bi ${user.active ? 'bi-check-circle-fill' : 'bi-x-circle-fill'} me-1"></i>${user.active ? 'Ativo' : 'Inativo'}
+						</span>
+					</div>
+				</td>
+				<td data-label="Criado em"><div class="settings-table__value small text-secondary">${App.formatDateTime(user.created_at)}</div></td>
+				<td data-label="Último acesso"><div class="settings-table__value small text-secondary">${user.last_login_at ? App.formatDateTime(user.last_login_at) : 'Nunca acessou'}</div></td>
+				<td data-label="Ações" class="text-end">
+					<div class="settings-table__value d-inline-flex flex-wrap gap-1 justify-content-end">
 						<button class="btn btn-sm btn-outline-primary" type="button" data-edit="${user.id}" title="Editar usuario">
 							<i class="bi bi-pencil"></i><span class="visually-hidden">Editar</span>
 						</button>
@@ -229,11 +235,11 @@
 				: '';
 			return `
 				<tr>
-					<td class="small text-secondary text-nowrap">${App.formatDateTime(entry.created_at)}</td>
-					<td class="small">${App.escapeHtml(entry.actor_username || 'sistema')}</td>
-					<td><code class="small">${App.escapeHtml(entry.action)}</code></td>
-					<td><span class="badge ${resultBadge}">${App.escapeHtml(entry.result)}</span></td>
-					<td class="small text-secondary text-break">${details}</td>
+					<td data-label="Data/hora"><div class="settings-table__value small text-secondary text-nowrap">${App.formatDateTime(entry.created_at)}</div></td>
+					<td data-label="Ator"><div class="settings-table__value small">${App.escapeHtml(entry.actor_username || 'sistema')}</div></td>
+					<td data-label="Ação"><div class="settings-table__value"><code class="small">${App.escapeHtml(entry.action)}</code></div></td>
+					<td data-label="Resultado"><div class="settings-table__value"><span class="badge ${resultBadge}">${App.escapeHtml(entry.result)}</span></div></td>
+					<td data-label="Detalhes"><div class="settings-table__value small text-secondary text-break">${details || '\u2014'}</div></td>
 				</tr>
 			`;
 		}).join('');
