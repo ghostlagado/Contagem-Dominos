@@ -275,16 +275,57 @@
 
 	function renderMetrics(metrics, entriesValue) {
 		const qty = (value) => (value === null || value === undefined ? '\u2014' : App.fmtQty(value));
+		const pctText = (value) => (value === null || value === undefined ? null : App.fmtPct(value));
 		const deviation = metrics.deviation_abs === null || metrics.deviation_abs === undefined
-			? 'Sem base de esperado'
-			: `Desvio ${metrics.deviation_pct === null || metrics.deviation_pct === undefined ? '\u2014' : App.fmtPct(metrics.deviation_pct)}`;
+			? 'Sem base de consumo esperado'
+			: (metrics.deviation_abs > 0
+				? `Real +${App.fmtQty(metrics.deviation_abs)} acima`
+				: metrics.deviation_abs < 0
+					? `Real ${App.fmtQty(Math.abs(metrics.deviation_abs))} abaixo`
+					: 'Real igual ao esperado') +
+				(metrics.deviation_pct === null || metrics.deviation_pct === undefined ? '' : ` (${App.fmtPct(metrics.deviation_pct)})`);
+		const wastePct = pctText(metrics.waste_pct);
+		const surplusPct = pctText(metrics.surplus_pct);
 		els.metrics.innerHTML = [
-			metricCard('Produtos contados', String(metrics.products_count || 0), `${metrics.waste_count || 0} desperdicio(s) \u00b7 ${metrics.surplus_count || 0} sobra(s)`, 'bi-box-seam'),
+			metricCard(
+				'Produtos contados',
+				String(metrics.products_count || 0),
+				`${metrics.waste_count || 0} desperdicio(s) excessivo(s) \u00b7 ${metrics.surplus_count || 0} sobra(s) excessiva(s)`,
+				'bi-box-seam'
+			),
 			metricCard('Entradas', qty(entriesValue), 'Movimentacoes registradas', 'bi-box-arrow-in-down'),
-			metricCard('Consumo esperado', qty(metrics.expected_consumption), deviation, 'bi-bullseye', 'metric-expected'),
-			metricCard('Consumo real', qty(metrics.real_consumption), 'Anterior + entradas \u2212 atual', 'bi-activity', 'metric-real'),
-			metricCard('Sobra estimada', qty(metrics.surplus_total), `${metrics.estimated_surplus_count || 0} produto(s) abaixo do consumo esperado`, 'bi-arrow-up-circle', 'metric-surplus'),
-			metricCard('Desperdicio estimado', qty(metrics.waste_total), `${metrics.estimated_waste_count || 0} produto(s) acima do consumo esperado`, 'bi-exclamation-octagon', 'metric-waste'),
+			metricCard(
+				'Consumo esperado',
+				qty(metrics.expected_consumption),
+				deviation,
+				'bi-bullseye',
+				'metric-expected'
+			),
+			metricCard(
+				'Consumo real',
+				qty(metrics.real_consumption),
+				'Disponivel - saldo final',
+				'bi-activity',
+				'metric-real'
+			),
+			metricCard(
+				'Sobra operacional',
+				qty(metrics.surplus_total),
+				surplusPct
+					? `${surplusPct} abaixo do esperado \u00b7 ${metrics.estimated_surplus_count || 0} produto(s)`
+					: `${metrics.estimated_surplus_count || 0} produto(s) abaixo do esperado`,
+				'bi-arrow-up-circle',
+				'metric-surplus'
+			),
+			metricCard(
+				'Desperdicio real',
+				qty(metrics.waste_total),
+				wastePct
+					? `${wastePct} acima do esperado \u00b7 ${metrics.estimated_waste_count || 0} produto(s)`
+					: `${metrics.estimated_waste_count || 0} produto(s) acima do esperado`,
+				'bi-exclamation-octagon',
+				'metric-waste'
+			),
 		].join('');
 	}
 
@@ -296,9 +337,8 @@
 			`<i class="bi bi-calendar-event me-1"></i>${App.formatShortDate(closing.operational_date)} \u00b7 ` +
 			`${App.cycleTypeLabel(closing.type)} #${closing.id} \u00b7 ` +
 			(closing.orders_quantity !== null && closing.orders_quantity !== undefined
-				? `Pedidos informados: <strong>${closing.orders_quantity}</strong> \u00b7 `
-				: 'Pedidos nao informados \u00b7 ') +
-			`Percentual padrao: <strong>${App.fmtQty(data.default_pct ?? 0)}%</strong>`;
+				? `Pedidos informados: <strong>${closing.orders_quantity}</strong> \u00b7 consumo esperado = pedidos x referencia por pedido`
+				: 'Pedidos nao informados: consumo esperado indisponivel');
 		els.dailyReportLink.href = `/relatorios?closing=${closing.id}`;
 
 		els.dailyKpi.innerHTML = kpiComparisonChart(data.metrics);
@@ -313,8 +353,7 @@
 		els.context.innerHTML =
 			`<i class="bi bi-calendar-range me-1"></i>Periodo ${App.formatShortDate(data.period.start)} a ${App.formatShortDate(data.period.end)} \u00b7 ` +
 			`${data.metrics.products_count} registro(s) de produto \u00b7 ` +
-			`${data.closing_history_total} fechamento(s) \u00b7 ` +
-			`Percentual padrao: <strong>${App.fmtQty(data.default_pct ?? 0)}%</strong>`;
+			`${data.closing_history_total} fechamento(s)`;
 
 		els.weeklyLine.innerHTML = lineChart(data.evolution || []);
 		els.weeklyEntries.innerHTML = barChart(data.evolution || []);
@@ -334,8 +373,12 @@
 				unit: row.unit,
 				expected_consumption: row.expected,
 				real_consumption: row.real,
+				surplus_quantity: row.surplus,
+				waste_quantity: row.waste,
 				surplus_estimated: row.surplus,
 				waste_estimated: row.waste,
+				surplus_pct: row.surplus_pct,
+				waste_pct: row.waste_pct,
 			}));
 	}
 
@@ -353,7 +396,7 @@
 					<td class="fw-semibold">${App.escapeHtml(row.product_name)} <span class="badge unit-badge ms-1">${row.unit}</span></td>
 					<td class="text-end num">${App.fmtQty(row.od_quantity)}</td>
 					<td class="text-end num">${App.fmtQty(consolidated)}</td>
-					<td class="text-end">${App.variationBadge({ status: row.classification, pct: row.difference_pct })}</td>
+					<td class="text-end">${App.variationBadge(row.variation || { status: row.classification })}</td>
 				</tr>
 			`;
 		}).join('');
@@ -362,23 +405,28 @@
 	function renderAlerts(rows) {
 		els.alertsCount.textContent = String(rows.length);
 		if (rows.length === 0) {
-			els.alertsBody.innerHTML = '<tr><td colspan="4" class="text-center text-secondary py-3">Nenhuma sobra ou desperdicio estimado.</td></tr>';
+			els.alertsBody.innerHTML = '<tr><td colspan="4" class="text-center text-secondary py-3">Nenhum desperdicio ou sobra acima da tolerancia.</td></tr>';
 			return;
 		}
 		els.alertsBody.innerHTML = rows.map((row) => {
-			const surplus = row.surplus_estimated || 0;
-			const waste = row.waste_estimated || 0;
-			const isWaste = waste > surplus;
-			const value = isWaste ? waste : surplus;
-			const badge = isWaste
-				? `<span class="badge badge-soft-danger">Desperdicio +${App.fmtQty(value)} ${row.unit}</span>`
-				: `<span class="badge badge-soft-warning">Sobra +${App.fmtQty(value)} ${row.unit}</span>`;
+			const has = (value) => value !== null && value !== undefined;
+			const surplus = has(row.surplus_quantity) ? row.surplus_quantity : (row.surplus_estimated || 0);
+			const waste = has(row.waste_quantity) ? row.waste_quantity : (row.waste_estimated || 0);
+			const badges = [];
+			if (waste > 0) {
+				const pct = row.waste_pct !== null && row.waste_pct !== undefined ? ` \u00b7 ${App.fmtPct(row.waste_pct)}` : '';
+				badges.push(`<span class="badge badge-soft-danger">Desperdicio real +${App.fmtQty(waste)} ${row.unit}${pct}</span>`);
+			}
+			if (surplus > 0) {
+				const pct = row.surplus_pct !== null && row.surplus_pct !== undefined ? ` \u00b7 ${App.fmtPct(row.surplus_pct)}` : '';
+				badges.push(`<span class="badge badge-soft-warning">Sobra operacional ${App.fmtQty(surplus)} ${row.unit}${pct}</span>`);
+			}
 			return `
 				<tr>
 					<td class="fw-semibold">${App.escapeHtml(row.product_name)}</td>
 					<td class="text-end num">${App.fmtQty(row.expected_consumption)}</td>
 					<td class="text-end num">${App.fmtQty(row.real_consumption)}</td>
-					<td class="text-end">${badge}</td>
+					<td class="text-end"><div class="d-flex flex-column align-items-end gap-1">${badges.join('')}</div></td>
 				</tr>
 			`;
 		}).join('');
@@ -390,32 +438,59 @@
 			return;
 		}
 		els.itemsBody.innerHTML = items.map((item) => {
-			const expected = item.expected_consumption === null || item.expected_consumption === undefined
-				? '<span class="text-secondary" title="Sem referencia ou pedidos">\u2014</span>'
-				: `${App.fmtQty(item.expected_consumption)} ${item.unit}`;
-			const real = item.real_consumption === null || item.real_consumption === undefined
-				? '<span class="text-secondary">\u2014</span>'
-				: `${App.fmtQty(item.real_consumption)} ${item.unit}`;
-			const dev = item.deviation_abs === null || item.deviation_abs === undefined
-				? '<span class="text-secondary">\u2014</span>'
-				: `<span class="${item.deviation_abs < 0 ? 'text-danger' : item.deviation_abs > 0 ? 'text-warning' : 'text-secondary'}">` +
-					`${item.deviation_abs > 0 ? '+' : ''}${App.fmtQty(item.deviation_abs)} (${item.deviation_pct === null || item.deviation_pct === undefined ? '\u2014' : App.fmtPct(item.deviation_pct)})</span>`;
+			const has = (value) => value !== null && value !== undefined;
+			const expected = has(item.expected_consumption)
+				? `${App.fmtQty(item.expected_consumption)} ${item.unit}`
+				: '<span class="text-secondary" title="Sem pedidos ou sem referencia por pedido">\u2014</span>';
+			const real = has(item.real_consumption)
+				? `${App.fmtQty(item.real_consumption)} ${item.unit}`
+				: '<span class="text-secondary">\u2014</span>';
+			const status = (item.variation && item.variation.status) || item.classification || 'pending';
+			const diff = has(item.variation_quantity) ? item.variation_quantity : item.deviation_abs;
+			let variationHtml = '<span class="text-secondary">\u2014</span>';
+			if (has(diff)) {
+				const pct = has(item.variation_pct) ? Math.abs(item.variation_pct) : item.deviation_pct;
+				const pctLabel = has(pct) ? ` (${App.fmtPct(pct)})` : '';
+				const sign = diff > 0 ? '+' : diff < 0 ? '\u2212' : '';
+				let cls = 'text-secondary';
+				let label = 'Variacao 0';
+				if (status === 'waste') {
+					cls = 'text-danger fw-semibold';
+					label = 'Desperdicio';
+				} else if (status === 'above_expected') {
+					cls = 'text-warning';
+					label = 'Acima do esperado';
+				} else if (status === 'surplus') {
+					cls = 'text-warning fw-semibold';
+					label = 'Sobra';
+				} else if (status === 'below_expected') {
+					cls = 'text-success';
+					label = 'Abaixo do esperado';
+				} else if (status === 'normal' || diff === 0) {
+					cls = 'text-success';
+					label = 'Normal';
+				}
+				variationHtml = `<span class="${cls}">${label} ${sign}${App.fmtQty(Math.abs(diff))} ${item.unit}${pctLabel}</span>`;
+			}
 			const entries = item.entries_quantity ? `+${App.fmtQty(item.entries_quantity)}` : '\u2014';
-			const available = item.available_quantity === null || item.available_quantity === undefined
+			const available = !has(item.available_quantity)
 				? App.fmtQty(item.od_quantity)
 				: App.fmtQty(item.available_quantity);
+			const balance = has(item.physical_balance)
+				? item.physical_balance
+				: (has(item.consolidated) ? item.consolidated : item.quantity);
 			return `
-				<tr>
+				<tr class="${App.rowClass(status)}">
 					<td class="fw-semibold">${App.escapeHtml(item.product_name)}</td>
 					<td class="text-center"><span class="badge unit-badge">${item.unit}</span></td>
 					<td class="text-end num text-secondary">${App.fmtQty(item.od_quantity)}</td>
 					<td class="text-end num text-primary">${entries}</td>
 					<td class="text-end num">${available}</td>
-					<td class="text-end num fw-semibold">${App.fmtQty(item.quantity)}</td>
+					<td class="text-end num fw-semibold">${App.fmtQty(balance)}</td>
 					<td class="text-end num">${expected}</td>
 					<td class="text-end num">${real}</td>
-					<td class="text-end num">${dev}</td>
-					<td class="text-end">${App.variationBadge({ status: item.classification, pct: item.difference_pct })}</td>
+					<td class="text-end num">${variationHtml}</td>
+					<td class="text-end">${App.variationBadge(item.variation || { status })}</td>
 				</tr>
 			`;
 		}).join('');
@@ -485,11 +560,14 @@
 		const expectedWidth = Math.max(2, (expected / max) * 100);
 		const realWidth = Math.max(2, (real / max) * 100);
 		const deviation = real - expected;
-		const deviationClass = deviation < 0 ? 'text-danger' : deviation > 0 ? 'text-warning' : 'text-success';
+		const deviationClass = deviation > 0 ? 'text-danger' : deviation < 0 ? 'text-success' : 'text-secondary';
 		const deviationLabel = deviation === 0
 			? 'Consumo real igual ao esperado'
-			: `${deviation > 0 ? '+' : '\u2212'}${App.fmtQty(Math.abs(deviation))} em relacao ao esperado` +
-				(metrics.deviation_pct !== null && metrics.deviation_pct !== undefined ? ` (${App.fmtPct(metrics.deviation_pct)})` : '');
+			: deviation > 0
+				? `+${App.fmtQty(Math.abs(deviation))} acima do consumo esperado (desperdicio)` +
+					(metrics.deviation_pct !== null && metrics.deviation_pct !== undefined ? ` (${App.fmtPct(metrics.deviation_pct)})` : '')
+				: `\u2212${App.fmtQty(Math.abs(deviation))} abaixo do consumo esperado (sobra operacional)` +
+					(metrics.deviation_pct !== null && metrics.deviation_pct !== undefined ? ` (${App.fmtPct(metrics.deviation_pct)})` : '');
 		return `
 			<div class="kpi-compare">
 				<div class="kpi-row">
@@ -521,7 +599,7 @@
 		const items = rows.slice(0, 8).map((row) => {
 			const pct = Math.abs(row.deviation_pct || 0);
 			const width = Math.max(2, (pct / maxPct) * 100);
-			const tone = row.waste > row.surplus ? 'bar-waste' : 'bar-surplus';
+			const tone = (row.deviation_abs || 0) > 0 ? 'bar-waste' : 'bar-surplus';
 			const sign = row.deviation_abs > 0 ? '+' : row.deviation_abs < 0 ? '\u2212' : '';
 			return `
 				<div class="hbar-row">

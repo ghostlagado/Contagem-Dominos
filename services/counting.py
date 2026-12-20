@@ -75,7 +75,6 @@ class CountingService:
             "last_closing": serialize_cycle(last) if last else None,
             "tolerance": cycle_limits,
             "settings_tolerance": tolerance,
-            "default_pct": get_default_pct(),
             "orders_quantity": orders,
             "products": serialized,
             "stats": {
@@ -148,9 +147,3 @@ class CountingService:
         return serialize_product(
             product, cycle.operational_date, tolerance, analysis
         )
-
-
-def get_default_pct():
-    from services.consumption import get_default_pct as _get
-
-    return _get()

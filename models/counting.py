@@ -107,8 +107,8 @@ class ClosingItem(db.Model):
     difference = db.Column(db.Float, nullable=True)
     difference_pct = db.Column(db.Float, nullable=True)
 
-    # normal | waste | surplus | first
-    classification = db.Column(db.String(10), nullable=False, default="normal")
+    # normal | waste | surplus | below_expected | above_expected | ...
+    classification = db.Column(db.String(24), nullable=False, default="normal")
 
     # Snapshot da analise de consumo e movimentacoes no momento do fechamento
     entries_quantity = db.Column(db.Float, nullable=True)
@@ -122,6 +122,9 @@ class ClosingItem(db.Model):
     deviation_pct = db.Column(db.Float, nullable=True)
     surplus_estimated = db.Column(db.Float, nullable=True)
     waste_estimated = db.Column(db.Float, nullable=True)
+    waste_pct = db.Column(db.Float, nullable=True)
+    surplus_pct = db.Column(db.Float, nullable=True)
+    expected_final_balance = db.Column(db.Float, nullable=True)
 
 
 class Correction(db.Model):

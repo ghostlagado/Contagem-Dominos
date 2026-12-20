@@ -159,37 +159,84 @@
 	}
 
 	function itemHtml(item) {
-		const diff = item.difference;
-		let aux = '';
-		if (diff !== null && diff !== undefined) {
-			const sign = diff > 0 ? '+' : diff < 0 ? '\u2212' : '';
-			const cls = diff < 0 ? 'text-danger' : diff > 0 ? 'text-warning' : 'text-secondary';
-			aux = `<div class="diff-aux ${cls}">${sign}${App.fmtQty(Math.abs(diff))} ${item.unit} \u00b7 ${sign}${App.fmtPct(item.difference_pct)}</div>`;
-		} else if (item.od_quantity === null) {
-			aux = '<div class="diff-aux text-secondary">1a contagem</div>';
+		const has = (value) => value !== null && value !== undefined;
+		const unit = item.unit;
+		const status = (item.variation && item.variation.status) || item.classification || 'legacy';
+		const lines = [];
+
+		if (!item.analysis_available) {
+			lines.push('<div class="diff-aux text-secondary">Fechamento legado sem base de consumo</div>');
+			if (has(item.difference)) {
+				const sign = item.difference > 0 ? '+' : item.difference < 0 ? '\u2212' : '';
+				lines.push(
+					`<div class="diff-aux text-secondary">Variacao de estoque ${sign}${App.fmtQty(Math.abs(item.difference))} ${unit}</div>`
+				);
+			}
+		} else if (status === 'first') {
+			lines.push('<div class="diff-aux text-secondary">1a contagem: sem base para comparar</div>');
+		} else if (status === 'pending') {
+			lines.push('<div class="diff-aux text-secondary">Pendente</div>');
+		} else {
+			if (item.entries_quantity) {
+				lines.push(`<div class="diff-aux text-primary">Entradas +${App.fmtQty(item.entries_quantity)} ${unit}</div>`);
+			}
+			if (has(item.available_quantity)) {
+				lines.push(`<div class="diff-aux text-secondary">Disponivel ${App.fmtQty(item.available_quantity)} ${unit}</div>`);
+			}
+			if (has(item.expected_consumption)) {
+				lines.push(
+					`<div class="diff-aux text-secondary">Esperado ${App.fmtQty(item.expected_consumption)} &middot; ` +
+					`Real ${App.fmtQty(item.real_consumption)} ${unit}</div>`
+				);
+				const diff = item.variation_quantity;
+				if (has(diff)) {
+					const pct = App.fmtPct(Math.abs(item.variation_pct));
+					if (diff > 0) {
+						const cls = status === 'waste' ? 'text-danger fw-semibold' : 'text-warning';
+						lines.push(
+							`<div class="diff-aux ${cls}">Desperdicio real +${App.fmtQty(diff)} ${unit} &middot; ${pct}</div>`
+						);
+					} else if (diff < 0) {
+						const cls = status === 'surplus' ? 'text-warning fw-semibold' : 'text-success';
+						lines.push(
+							`<div class="diff-aux ${cls}">Sobra operacional ${App.fmtQty(Math.abs(diff))} ${unit} &middot; ${pct}</div>`
+						);
+					} else {
+						lines.push('<div class="diff-aux text-success">Variacao 0: consumo igual ao esperado</div>');
+					}
+				}
+				if (has(item.expected_final_balance)) {
+					lines.push(
+						`<div class="diff-aux text-secondary">Saldo esperado ${App.fmtQty(item.expected_final_balance)} ${unit}</div>`
+					);
+				}
+			} else if (status === 'no_orders') {
+				lines.push(
+					`<div class="diff-aux text-secondary">Real ${App.fmtQty(item.real_consumption)} ${unit} &middot; sem pedidos para calcular o esperado</div>`
+				);
+			} else if (status === 'missing_reference') {
+				lines.push(
+					`<div class="diff-aux text-secondary">Real ${App.fmtQty(item.real_consumption)} ${unit} &middot; produto sem referencia por pedido</div>`
+				);
+			}
 		}
-		if (item.entries_quantity) {
-			aux += `<div class="diff-aux text-primary">Entradas +${App.fmtQty(item.entries_quantity)} ${item.unit}</div>`;
-		}
-		if (item.expected_consumption !== null && item.expected_consumption !== undefined) {
-			aux += `<div class="diff-aux text-secondary">Esperado ${App.fmtQty(item.expected_consumption)} \u00b7 Real ${App.fmtQty(item.real_consumption)} ${item.unit}</div>`;
-		}
+
 		const grams = item.grams === null || item.grams === undefined
 			? '<span class="text-secondary">\u2014</span>'
 			: App.fmtQty(item.grams);
 
 		return `
-			<tr>
+			<tr class="${App.rowClass(status)}">
 				<td class="fw-semibold">${App.escapeHtml(item.product_name)}</td>
 				<td class="text-center"><span class="badge unit-badge">${item.unit}</span></td>
 				<td class="text-end num text-secondary">${App.fmtQty(item.od_quantity)}</td>
 				<td class="text-end num">${App.fmtQty(item.quantity)}</td>
 				<td class="text-end num">${grams}</td>
 				<td class="text-end consolidated-cell">
-					<span class="total">${App.fmtQty(item.consolidated)} ${item.unit}</span>
-					${aux}
+					<span class="total">Saldo final ${App.fmtQty(item.consolidated)} ${item.unit}</span>
+					${lines.join('')}
 				</td>
-				<td class="text-end">${App.variationBadge({ status: item.classification, pct: item.difference_pct })}</td>
+				<td class="text-end">${App.variationBadge(item.variation || { status })}</td>
 			</tr>
 		`;
 	}

@@ -1,14 +1,24 @@
 """Agregacoes gerenciais diarias e semanais derivadas dos fechamentos persistidos."""
 
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import func
 
 from models.counting import Closing
 from models.product import Product
 from models.stock import StockEntry
-from utils.counting import current_count_date, iso, serialize_closing, serialize_item
+from utils.counting import (
+    current_count_date,
+    cycle_tolerance,
+    iso,
+    serialize_closing,
+    serialize_item,
+)
 from utils.db import db
+
+QUANTITY_STEP = Decimal("0.001")
+PCT_STEP = Decimal("0.01")
 
 
 class DashboardError(Exception):
@@ -38,8 +48,31 @@ def _int_arg(raw, default=None):
         raise DashboardError("Parametro numerico invalido.")
 
 
+def _dec(value):
+    if value is None:
+        return None
+    try:
+        return Decimal(str(value))
+    except Exception:
+        return None
+
+
+def _q3(value):
+    if value is None:
+        return None
+    return float(value.quantize(QUANTITY_STEP, rounding=ROUND_HALF_UP))
+
+
+def _q2(value):
+    if value is None:
+        return None
+    return float(value.quantize(PCT_STEP, rounding=ROUND_HALF_UP))
+
+
 def _round(value, digits=3):
-    return round(float(value or 0), digits)
+    if value is None:
+        return None
+    return round(float(value), digits)
 
 
 class DashboardService:
@@ -78,18 +111,14 @@ class DashboardService:
                 return False
         return True
 
-    def _filter_items(self, items):
-        return [item for item in items if self._product_matches(item.product_id)]
-
-    def _filter_closings(self, query):
-        query = query.filter(Closing.status == "closed")
-        if self.closing_type in ("daily", "weekly"):
-            query = query.filter(Closing.type == self.closing_type)
-        if self.start:
-            query = query.filter(Closing.operational_date >= self.start)
-        if self.end:
-            query = query.filter(Closing.operational_date <= self.end)
-        return query
+    def _closing_items(self, closing):
+        tolerance = cycle_tolerance(closing)
+        rows = []
+        for item in closing.items:
+            if not self._product_matches(item.product_id):
+                continue
+            rows.append(serialize_item(item, tolerance))
+        return rows
 
     def _available_closings(self, limit=100):
         query = Closing.query.filter(Closing.status == "closed")
@@ -121,133 +150,159 @@ class DashboardService:
 
     @staticmethod
     def _metric_item(item):
-        data = serialize_item(item)
-        data["entries_quantity"] = item.entries_quantity
-        data["available_quantity"] = item.available_quantity
-        data["expected_consumption"] = item.expected_consumption
-        data["real_consumption"] = item.real_consumption
-        data["deviation_abs"] = item.deviation_abs
-        data["deviation_pct"] = item.deviation_pct
-        data["surplus_estimated"] = item.surplus_estimated
-        data["waste_estimated"] = item.waste_estimated
-        data["orders_quantity"] = item.orders_quantity
-        data["consumption_reference"] = item.consumption_reference
-        data["consumption_source"] = item.consumption_source
-        return data
+        return dict(item)
 
     def _aggregate_items(self, items):
-        expected_values = [
-            item.expected_consumption for item in items
-            if item.expected_consumption is not None
-        ]
-        real_values = [
-            item.real_consumption for item in items
-            if item.real_consumption is not None
-        ]
-        real_total = _round(sum(real_values)) if real_values else None
-        expected_total = _round(sum(expected_values)) if expected_values else None
-        deviation = (
-            _round(real_total - expected_total)
-            if real_total is not None and expected_total is not None
-            else None
-        )
+        entries_total = Decimal("0")
+        real_total = None
+        expected_total = None
+        waste_total = Decimal("0")
+        surplus_total = Decimal("0")
+        for item in items:
+            entry = _dec(item.get("entries_quantity"))
+            if entry is not None:
+                entries_total += entry
+            real = _dec(item.get("real_consumption"))
+            if real is not None:
+                real_total = (real_total or Decimal("0")) + real
+            expected = _dec(item.get("expected_consumption"))
+            if expected is not None:
+                expected_total = (expected_total or Decimal("0")) + expected
+            waste = _dec(item.get("waste_quantity"))
+            if waste is not None:
+                waste_total += waste
+            surplus = _dec(item.get("surplus_quantity"))
+            if surplus is not None:
+                surplus_total += surplus
+
+        deviation = None
         deviation_pct = None
-        if deviation is not None:
-            if expected_total:
-                deviation_pct = round(abs(deviation) / abs(expected_total) * 100, 1)
+        waste_pct = None
+        surplus_pct = None
+        if real_total is not None and expected_total is not None:
+            deviation = real_total - expected_total
+            if expected_total != 0:
+                variation_pct = deviation / expected_total * Decimal("100")
+                deviation_pct = abs(variation_pct)
+                waste_pct = (
+                    waste_total / expected_total * Decimal("100")
+                    if waste_total > 0
+                    else Decimal("0")
+                )
+                surplus_pct = (
+                    surplus_total / expected_total * Decimal("100")
+                    if surplus_total > 0
+                    else Decimal("0")
+                )
             elif deviation == 0:
-                deviation_pct = 0.0
+                deviation_pct = Decimal("0")
+
         return {
             "products_count": len(items),
-            "entries_total": _round(sum(item.entries_quantity or 0 for item in items)),
-            "real_consumption": real_total,
-            "expected_consumption": expected_total,
-            "deviation_abs": deviation,
-            "deviation_pct": deviation_pct,
-            "surplus_total": _round(sum(item.surplus_estimated or 0 for item in items)),
-            "waste_total": _round(sum(item.waste_estimated or 0 for item in items)),
-            "waste_count": sum(1 for item in items if item.classification == "waste"),
-            "surplus_count": sum(1 for item in items if item.classification == "surplus"),
+            "entries_total": _q3(entries_total),
+            "real_consumption": _q3(real_total),
+            "expected_consumption": _q3(expected_total),
+            "deviation_abs": _q3(deviation),
+            "deviation_pct": _q2(deviation_pct),
+            "waste_total": _q3(waste_total),
+            "surplus_total": _q3(surplus_total),
+            "waste_pct": _q2(waste_pct),
+            "surplus_pct": _q2(surplus_pct),
+            "waste_count": sum(
+                1 for item in items if item.get("classification") == "waste"
+            ),
+            "surplus_count": sum(
+                1 for item in items if item.get("classification") == "surplus"
+            ),
             "estimated_waste_count": sum(
-                1 for item in items if (item.waste_estimated or 0) > 0
+                1 for item in items if (item.get("waste_quantity") or 0) > 0
             ),
             "estimated_surplus_count": sum(
-                1 for item in items if (item.surplus_estimated or 0) > 0
+                1 for item in items if (item.get("surplus_quantity") or 0) > 0
             ),
         }
 
     def _biggest_variations(self, items, limit=8):
         rows = []
         for item in items:
-            if item.difference_pct is None and item.deviation_pct is None:
+            score = item.get("deviation_pct")
+            if score is None:
+                score = item.get("variation_pct")
+            if score is None and item.get("difference_pct") is None:
                 continue
-            score = item.difference_pct if item.difference_pct is not None else 0
-            rows.append((score, item))
-        rows.sort(key=lambda pair: abs(pair[0] or 0), reverse=True)
+            rows.append((abs(score or item.get("difference_pct") or 0), item))
+        rows.sort(key=lambda pair: pair[0], reverse=True)
         result = []
         for _, item in rows[:limit]:
-            product = self.product_map.get(item.product_id)
+            product = self.product_map.get(item.get("product_id"))
             result.append({
-                "product_id": item.product_id,
-                "product_name": item.product_name,
-                "unit": item.unit,
+                **item,
                 "category": product.category if product else None,
-                "od_quantity": item.od_quantity,
-                "quantity": item.quantity,
-                "consolidated": (
-                    item.consolidated
-                    if item.consolidated is not None
-                    else item.quantity
-                ),
-                "difference": item.difference,
-                "difference_pct": item.difference_pct,
-                "classification": item.classification,
-                "entries_quantity": item.entries_quantity,
-                "available_quantity": item.available_quantity,
-                "expected_consumption": item.expected_consumption,
-                "real_consumption": item.real_consumption,
-                "deviation_abs": item.deviation_abs,
-                "deviation_pct": item.deviation_pct,
-                "surplus_estimated": item.surplus_estimated,
-                "waste_estimated": item.waste_estimated,
             })
         return result
 
     def _product_ranking(self, items, limit=8):
         grouped = {}
         for item in items:
-            key = (item.product_id, item.product_name, item.unit)
+            key = (
+                item.get("product_id"),
+                item.get("product_name"),
+                item.get("unit"),
+            )
             bucket = grouped.setdefault(key, {
-                "product_id": item.product_id,
-                "product_name": item.product_name,
-                "unit": item.unit,
-                "expected": 0.0,
-                "real": 0.0,
-                "surplus": 0.0,
-                "waste": 0.0,
+                "product_id": item.get("product_id"),
+                "product_name": item.get("product_name"),
+                "unit": item.get("unit"),
+                "expected": Decimal("0"),
+                "real": Decimal("0"),
+                "surplus": Decimal("0"),
+                "waste": Decimal("0"),
                 "events": 0,
+                "has_expected": False,
             })
-            if item.expected_consumption is not None:
-                bucket["expected"] += item.expected_consumption
-            if item.real_consumption is not None:
-                bucket["real"] += item.real_consumption
-            bucket["surplus"] += item.surplus_estimated or 0
-            bucket["waste"] += item.waste_estimated or 0
+            expected = _dec(item.get("expected_consumption"))
+            real = _dec(item.get("real_consumption"))
+            if expected is not None:
+                bucket["expected"] += expected
+                bucket["has_expected"] = True
+            if real is not None:
+                bucket["real"] += real
+            surplus = _dec(item.get("surplus_quantity"))
+            if surplus is not None:
+                bucket["surplus"] += surplus
+            waste = _dec(item.get("waste_quantity"))
+            if waste is not None:
+                bucket["waste"] += waste
             bucket["events"] += 1
         rows = []
         for bucket in grouped.values():
-            bucket["expected"] = _round(bucket["expected"])
-            bucket["real"] = _round(bucket["real"])
-            bucket["surplus"] = _round(bucket["surplus"])
-            bucket["waste"] = _round(bucket["waste"])
-            deviation = bucket["real"] - bucket["expected"]
-            bucket["deviation_abs"] = _round(deviation)
-            bucket["deviation_pct"] = (
-                round(abs(deviation) / abs(bucket["expected"]) * 100, 1)
-                if bucket["expected"]
-                else None
-            )
-            rows.append(bucket)
+            expected = bucket["expected"]
+            real = bucket["real"]
+            deviation = real - expected if bucket["has_expected"] else None
+            deviation_pct = None
+            if deviation is not None and expected != 0:
+                deviation_pct = abs(deviation / expected * Decimal("100"))
+            elif deviation == 0:
+                deviation_pct = Decimal("0")
+            waste_pct = None
+            surplus_pct = None
+            if bucket["has_expected"] and expected != 0:
+                waste_pct = _q2(bucket["waste"] / expected * Decimal("100"))
+                surplus_pct = _q2(bucket["surplus"] / expected * Decimal("100"))
+            rows.append({
+                "product_id": bucket["product_id"],
+                "product_name": bucket["product_name"],
+                "unit": bucket["unit"],
+                "expected": _q3(expected if bucket["has_expected"] else None),
+                "real": _q3(real),
+                "surplus": _q3(bucket["surplus"]),
+                "waste": _q3(bucket["waste"]),
+                "events": bucket["events"],
+                "deviation_abs": _q3(deviation),
+                "deviation_pct": _q2(deviation_pct),
+                "waste_pct": waste_pct,
+                "surplus_pct": surplus_pct,
+            })
         rows.sort(key=lambda row: abs(row["deviation_pct"] or 0), reverse=True)
         return rows[:limit]
 
@@ -292,7 +347,7 @@ class DashboardService:
                 "available_closings": self._available_closings(),
             }
 
-        items = self._filter_items(closing.items)
+        items = self._closing_items(closing)
         metrics = self._aggregate_items(items)
         entries_count = closing.entries_count
         if entries_count is None:
@@ -300,15 +355,15 @@ class DashboardService:
         alerts = [
             self._metric_item(item)
             for item in items
-            if item.classification in ("waste", "surplus")
+            if item.get("classification") in ("waste", "surplus")
         ]
         return {
             "closing": serialize_closing(closing),
             "metrics": metrics,
             "orders_quantity": closing.orders_quantity,
-            "default_pct": closing.default_pct,
+            "default_pct": None,
             "entries_count": entries_count,
-            "items": [self._metric_item(item) for item in items],
+            "items": items,
             "biggest_variations": self._biggest_variations(items),
             "product_ranking": self._product_ranking(items),
             "alerts": alerts,
@@ -353,7 +408,7 @@ class DashboardService:
         all_items = []
         closing_rows = []
         for closing in closings:
-            items = self._filter_items(closing.items)
+            items = self._closing_items(closing)
             all_items.extend(items)
             day_key = closing.operational_date.isoformat()
             bucket = by_day.setdefault(day_key, {"closing_ids": [], "items": []})
@@ -374,7 +429,7 @@ class DashboardService:
         entries_query = db.session.query(
             StockEntry.operational_date,
             func.count(StockEntry.id),
-            func.coalesce(func.sum(StockEntry.quantity), 0.0),
+            func.coalesce(func.sum(StockEntry.quantity), 0),
         ).filter(
             StockEntry.operational_date >= start,
             StockEntry.operational_date <= end,
@@ -392,11 +447,16 @@ class DashboardService:
                 )
             else:
                 entries_query = entries_query.filter(StockEntry.id == -1)
+        entries_query = entries_query.group_by(StockEntry.operational_date)
+        entry_totals = {}
+        for day, count, quantity in entries_query.all():
+            key = day.isoformat()
+            bucket = entry_totals.setdefault(key, {"count": 0, "quantity": Decimal("0")})
+            bucket["count"] += count
+            bucket["quantity"] += _dec(quantity) or Decimal("0")
         entries_by_day = {
-            day.isoformat(): {"count": count, "quantity": _round(total)}
-            for day, count, total in entries_query.group_by(
-                StockEntry.operational_date
-            ).all()
+            key: {"count": value["count"], "quantity": _q3(value["quantity"])}
+            for key, value in entry_totals.items()
         }
 
         evolution = []
@@ -416,10 +476,12 @@ class DashboardService:
             })
             current += timedelta(days=1)
 
-        total_entries = _round(sum(day["entries_quantity"] for day in evolution))
+        total_entries = sum(
+            (_dec(day["entries_quantity"]) or Decimal("0")) for day in evolution
+        )
         total_entries_count = sum(day["entries_count"] for day in evolution)
         totals = self._aggregate_items(all_items)
-        totals["entries_total"] = total_entries
+        totals["entries_total"] = _q3(total_entries)
         totals["entries_count"] = total_entries_count
 
         total_closings = len(closing_rows)
@@ -446,17 +508,8 @@ class DashboardService:
             "pages": pages,
             "available_closings": self._available_closings(),
             "orders_quantity": None,
-            "default_pct": self._latest_default_pct(closings),
+            "default_pct": None,
         }
-
-    @staticmethod
-    def _latest_default_pct(closings):
-        for closing in reversed(closings):
-            if closing.default_pct is not None:
-                return closing.default_pct
-        from services.consumption import get_default_pct
-
-        return get_default_pct()
 
     def data(self):
         payload_data = {

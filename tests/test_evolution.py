@@ -121,10 +121,14 @@ class EvolutionTestCase(unittest.TestCase):
         updated = self.patch_quantity("Mussarela", 140)
         self.assertEqual(updated.status_code, 200, updated.get_json())
         product = updated.get_json()["product"]
-        self.assertAlmostEqual(product["variation"]["diff"], -5.0, places=3)
+        self.assertEqual(product["consumption_source"], "no_orders")
+        self.assertEqual(product["variation"]["status"], "no_orders")
+        self.assertIsNone(product["variation"]["diff"])
+        self.assertIsNone(product["expected_consumption"])
+        self.assertIsNone(product["waste_estimated"])
+        self.assertIsNone(product["surplus_estimated"])
         self.assertAlmostEqual(product["real_consumption"], 5.0, places=3)
         self.assertEqual(product["available_quantity"], 145.0)
-        self.assertNotIn(product["variation"]["status"], ("surplus", "waste"))
 
     def test_multiple_entries_grams_conversion_and_validation(self):
         self.open_cycle()
@@ -232,9 +236,11 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertAlmostEqual(mussarela["expected_consumption"], 17.25, places=3)
         self.assertAlmostEqual(mussarela["real_consumption"], 15.0, places=3)
         self.assertAlmostEqual(mussarela["deviation_abs"], -2.25, places=3)
-        self.assertAlmostEqual(mussarela["deviation_pct"], 13.0, places=1)
+        self.assertAlmostEqual(mussarela["deviation_pct"], 13.04, places=2)
         self.assertAlmostEqual(mussarela["surplus_estimated"], 2.25, places=3)
-        self.assertIsNone(mussarela["waste_estimated"])
+        self.assertAlmostEqual(mussarela["waste_estimated"], 0.0, places=3)
+        self.assertEqual(mussarela["variation"]["status"], "below_expected")
+        self.assertAlmostEqual(mussarela["variation"]["diff"], -2.25, places=3)
 
         presunto = self.product_from_count("Presunto")
         self.assertEqual(presunto["consumption_source"], "missing_reference")
@@ -268,7 +274,7 @@ class EvolutionTestCase(unittest.TestCase):
         blocked = self.client.post("/count/orders", json={"orders": 200})
         self.assertEqual(blocked.status_code, 409)
 
-    def test_consumption_without_orders_uses_configurable_default_pct(self):
+    def test_consumption_without_orders_has_no_fabricated_expected(self):
         settings = self.client.get("/settings").get_json()
         self.assertEqual(settings["default_pct"], 20.0)
         self.assertEqual(settings["default_pct_default"], 20.0)
@@ -277,13 +283,16 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertEqual(self.add_entry("Mussarela", 135, "KG").status_code, 201)
         self.fill_daily({"Mussarela": 130, "Presunto": 5, "Caixa": 25})
         mussarela = self.product_from_count("Mussarela")
-        self.assertEqual(mussarela["consumption_source"], "default_pct")
-        self.assertEqual(mussarela["default_pct"], 20.0)
-        # disponivel 145 * 20% = 29 esperado; real = 145 - 130 = 15
-        self.assertAlmostEqual(mussarela["expected_consumption"], 29.0, places=3)
+        self.assertEqual(mussarela["consumption_source"], "no_orders")
+        self.assertEqual(mussarela["variation"]["status"], "no_orders")
+        self.assertNotIn("default_pct", mussarela)
+        self.assertIsNone(mussarela["expected_consumption"])
         self.assertAlmostEqual(mussarela["real_consumption"], 15.0, places=3)
-        self.assertAlmostEqual(mussarela["surplus_estimated"], 14.0, places=3)
+        self.assertIsNone(mussarela["variation"]["diff"])
+        self.assertIsNone(mussarela["waste_estimated"])
+        self.assertIsNone(mussarela["surplus_estimated"])
 
+        # O percentual legado da API de configuracoes nao fabrica consumo esperado.
         bad = self.client.post("/settings", json={"default_pct": -1})
         self.assertEqual(bad.status_code, 402)
         bad = self.client.post("/settings", json={"default_pct": 2000})
@@ -293,9 +302,10 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertEqual(saved.get_json()["default_pct"], 25.0)
 
         mussarela = self.product_from_count("Mussarela")
-        self.assertEqual(mussarela["default_pct"], 25.0)
-        self.assertAlmostEqual(mussarela["expected_consumption"], 36.25, places=3)
-        self.assertAlmostEqual(mussarela["deviation_abs"], -21.25, places=3)
+        self.assertEqual(mussarela["consumption_source"], "no_orders")
+        self.assertIsNone(mussarela["expected_consumption"])
+        self.assertIsNone(mussarela["deviation_abs"])
+        self.assertIsNone(mussarela["variation"]["diff"])
 
         self.assertEqual(self.client.post("/count/orders", json={"orders": "2.5"}).status_code, 402)
         self.assertEqual(self.client.post("/count/orders", json={"orders": -3}).status_code, 402)
@@ -306,9 +316,20 @@ class EvolutionTestCase(unittest.TestCase):
     # ---------- dashboard ----------
 
     def _close_two_days(self):
-        pid = self.product_id("Mussarela")
-        self.client.patch(f"/products?id={pid}", json={"category": "Queijos"})
+        references = {
+            "Mussarela": {"consumption_per_order": 0.15, "category": "Queijos"},
+            "Presunto": {"consumption_per_order": 0.01},
+            "Caixa": {"consumption_per_order": 0.04},
+        }
+        for name, values in references.items():
+            configured = self.client.patch(
+                f"/products?id={self.product_id(name)}", json=values
+            )
+            self.assertEqual(configured.status_code, 200, configured.get_json())
         self.open_cycle()
+        self.assertEqual(
+            self.client.post("/count/orders", json={"orders": 100}).status_code, 200
+        )
         self.assertEqual(self.add_entry("Mussarela", 135, "KG").status_code, 201)
         self.fill_daily({"Mussarela": 130, "Presunto": 3, "Caixa": 30})
         monday = self.close_day()
@@ -317,6 +338,9 @@ class EvolutionTestCase(unittest.TestCase):
 
         self.set_day(TUESDAY)
         self.open_cycle()
+        self.assertEqual(
+            self.client.post("/count/orders", json={"orders": 100}).status_code, 200
+        )
         self.fill_daily({"Mussarela": 125, "Presunto": 2, "Caixa": 30})
         tuesday = self.close_day()
         self.assertEqual(tuesday.status_code, 201, tuesday.get_json())
@@ -333,10 +357,10 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertEqual(data["metrics"]["products_count"], 3)
         self.assertAlmostEqual(data["metrics"]["entries_total"], 135.0, places=3)
         self.assertEqual(data["entries_count"], 1)
-        self.assertGreaterEqual(data["metrics"]["waste_count"], 1)  # Presunto 5 -> 3
-        self.assertGreaterEqual(data["metrics"]["surplus_count"], 1)  # Caixa 25 -> 30
+        self.assertEqual(data["metrics"]["waste_count"], 1)  # Presunto: real 2 x esperado 1
+        self.assertEqual(data["metrics"]["surplus_count"], 1)  # Caixa: real -5 x esperado 4
         self.assertEqual(len(data["alerts"]), data["metrics"]["waste_count"] + data["metrics"]["surplus_count"])
-        self.assertGreaterEqual(data["metrics"]["estimated_waste_count"], 1)
+        self.assertEqual(data["metrics"]["estimated_waste_count"], 1)
         self.assertEqual(
             data["metrics"]["estimated_surplus_count"],
             sum(1 for item in data["items"] if (item["surplus_estimated"] or 0) > 0),
@@ -346,6 +370,13 @@ class EvolutionTestCase(unittest.TestCase):
             sum(1 for item in data["items"] if (item["waste_estimated"] or 0) > 0),
         )
         self.assertAlmostEqual(data["metrics"]["real_consumption"], 12.0, places=3)
+        self.assertAlmostEqual(data["metrics"]["expected_consumption"], 20.0, places=3)
+        self.assertAlmostEqual(data["metrics"]["deviation_abs"], -8.0, places=3)
+        self.assertAlmostEqual(data["metrics"]["deviation_pct"], 40.0, places=2)
+        self.assertAlmostEqual(data["metrics"]["waste_total"], 1.0, places=3)
+        self.assertAlmostEqual(data["metrics"]["waste_pct"], 5.0, places=2)
+        self.assertAlmostEqual(data["metrics"]["surplus_total"], 9.0, places=3)
+        self.assertAlmostEqual(data["metrics"]["surplus_pct"], 45.0, places=2)
 
         filtered = self.client.get(
             f"/dashboard/data?view=daily&closing_id={monday_id}&product_id={self.product_id('Mussarela')}"
@@ -499,7 +530,8 @@ class EvolutionTestCase(unittest.TestCase):
         settings = self.client.get("/configuracoes").get_data(as_text=True)
         self.assertIn('data-theme-value="christmas"', settings)
         self.assertIn("Natal Domino", settings)
-        self.assertIn('id="default-pct"', settings)
+        self.assertNotIn('id="default-pct"', settings)
+        self.assertIn("Nao existe percentual padrao artificial de consumo", settings)
 
         theme_js = self.client.get("/static/js/theme.js").get_data(as_text=True)
         self.assertIn("christmas:", theme_js)
@@ -519,7 +551,7 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertIn(".app-navbar::after", css)
 
         sw = self.client.get("/sw.js").get_data(as_text=True)
-        self.assertIn("dominos-static-v4", sw)
+        self.assertIn("dominos-static-v5", sw)
         self.assertIn("/static/js/stock.js", sw)
         self.assertIn("/static/js/dashboard.js", sw)
 

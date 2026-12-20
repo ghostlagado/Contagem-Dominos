@@ -2,7 +2,6 @@ from flask import Blueprint, jsonify
 
 from services.authorization import permission_required
 from services.closing import ClosingService
-from services.consumption import get_default_pct
 from services.counting import CountingService
 from services.stock import OrderVolumeService, StockError
 from utils.counting import ClosingError, current_count_date, current_cycle, serialize_cycle
@@ -81,7 +80,6 @@ def get_orders():
         "ok": True,
         "date": day.isoformat(),
         "orders_quantity": OrderVolumeService().get(day),
-        "default_pct": get_default_pct(),
     }), 200
 
 
@@ -121,7 +119,6 @@ def set_orders():
         "msg": "Quantidade de pedidos registrada",
         "status": "Success",
         "orders_quantity": orders,
-        "default_pct": get_default_pct(),
     }), 200
 
 

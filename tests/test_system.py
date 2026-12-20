@@ -215,29 +215,63 @@ class SystemTestCase(unittest.TestCase):
     # ---------- classificacao / gramagem ----------
 
     def test_tolerance_classification_respects_unit(self):
+        for name, reference in (("Mussarela", 0.1), ("Caixa", 0.2)):
+            response = self.client.patch(
+                f"/products?id={self.product_id(name)}",
+                json={"consumption_per_order": reference},
+            )
+            self.assertEqual(response.status_code, 200, response.get_json())
         self.ensure_cycle()
-        waste = self.patch_quantity("Mussarela", 5).get_json()["product"]
+        orders = self.client.post("/count/orders", json={"orders": 80})
+        self.assertEqual(orders.status_code, 200, orders.get_json())
+
+        # KG: anterior 10, esperado 80 * 0.1 = 8.
+        waste = self.patch_quantity("Mussarela", 0).get_json()["product"]
         self.assertEqual(waste["variation"]["status"], "waste")
-        self.assertEqual(waste["variation"]["diff"], -5.0)
-        self.assertEqual(waste["variation"]["pct"], 50.0)
+        self.assertAlmostEqual(waste["variation"]["diff"], 2.0, places=3)
+        self.assertAlmostEqual(waste["variation"]["pct"], 25.0, places=2)
+        self.assertAlmostEqual(waste["real_consumption"], 10.0, places=3)
+        self.assertAlmostEqual(waste["expected_consumption"], 8.0, places=3)
+        self.assertAlmostEqual(waste["waste_quantity"], 2.0, places=3)
+        self.assertAlmostEqual(waste["waste_pct"], 25.0, places=2)
+        self.assertAlmostEqual(waste["expected_final_balance"], 2.0, places=3)
 
-        near = self.patch_quantity("Mussarela", 9.8).get_json()["product"]
-        self.assertEqual(near["variation"]["status"], "normal")
+        above = self.patch_quantity("Mussarela", 0.5).get_json()["product"]
+        self.assertEqual(above["variation"]["status"], "above_expected")
+        self.assertAlmostEqual(above["waste_quantity"], 1.5, places=3)
+        self.assertAlmostEqual(above["waste_pct"], 18.75, places=2)
 
-        mild = self.patch_quantity("Mussarela", 8.8).get_json()["product"]
-        self.assertEqual(mild["variation"]["status"], "normal")
+        normal = self.patch_quantity("Mussarela", 2).get_json()["product"]
+        self.assertEqual(normal["variation"]["status"], "normal")
+        self.assertAlmostEqual(normal["variation"]["diff"], 0.0, places=3)
 
-        surplus = self.patch_quantity("Mussarela", 13).get_json()["product"]
+        below = self.patch_quantity("Mussarela", 3).get_json()["product"]
+        self.assertEqual(below["variation"]["status"], "below_expected")
+        self.assertAlmostEqual(below["variation"]["diff"], -1.0, places=3)
+        self.assertAlmostEqual(below["surplus_quantity"], 1.0, places=3)
+        self.assertAlmostEqual(below["surplus_pct"], 12.5, places=2)
+
+        surplus = self.patch_quantity("Mussarela", 5).get_json()["product"]
         self.assertEqual(surplus["variation"]["status"], "surplus")
+        self.assertAlmostEqual(surplus["variation"]["diff"], -3.0, places=3)
+        self.assertAlmostEqual(surplus["variation"]["pct"], 37.5, places=2)
 
-        unit_waste = self.patch_quantity("Caixa", 10).get_json()["product"]
+        # UN: anterior 25, esperado 80 * 0.2 = 16 (tolerancia de sobra menor).
+        unit_waste = self.patch_quantity("Caixa", 5).get_json()["product"]
         self.assertEqual(unit_waste["variation"]["status"], "waste")
+        self.assertAlmostEqual(unit_waste["waste_quantity"], 4.0, places=3)
 
-        unit_surplus = self.patch_quantity("Caixa", 28).get_json()["product"]
+        unit_normal = self.patch_quantity("Caixa", 9).get_json()["product"]
+        self.assertEqual(unit_normal["variation"]["status"], "normal")
+
+        unit_below = self.patch_quantity("Caixa", 10.5).get_json()["product"]
+        self.assertEqual(unit_below["variation"]["status"], "below_expected")
+        self.assertAlmostEqual(unit_below["surplus_quantity"], 1.5, places=3)
+        self.assertAlmostEqual(unit_below["surplus_pct"], 9.38, places=2)
+
+        unit_surplus = self.patch_quantity("Caixa", 11).get_json()["product"]
         self.assertEqual(unit_surplus["variation"]["status"], "surplus")
-
-        unit_mild = self.patch_quantity("Caixa", 24).get_json()["product"]
-        self.assertEqual(unit_mild["variation"]["status"], "normal")
+        self.assertAlmostEqual(unit_surplus["surplus_pct"], 12.5, places=2)
 
     def test_clearing_quantity_returns_pending(self):
         self.ensure_cycle()
@@ -663,12 +697,25 @@ class SystemTestCase(unittest.TestCase):
         settings = self.client.get("/settings").get_json()
         self.assertEqual(settings["tolerance"]["UN"]["surplus_pct"], 1.0)
 
+        for name, reference in (("Mussarela", 0.1), ("Caixa", 0.2)):
+            configured = self.client.patch(
+                f"/products?id={self.product_id(name)}",
+                json={"consumption_per_order": reference},
+            )
+            self.assertEqual(configured.status_code, 200, configured.get_json())
         self.ensure_cycle()
-        waste = self.patch_quantity("Mussarela", 8).get_json()["product"]
-        self.assertEqual(waste["variation"]["status"], "waste")
+        orders = self.client.post("/count/orders", json={"orders": 50})
+        self.assertEqual(orders.status_code, 200, orders.get_json())
 
-        unit_waste = self.patch_quantity("Caixa", 24).get_json()["product"]
+        # Esperado: Mussarela 5 KG (real 6 -> 20% de desperdicio);
+        # Caixa 10 UN (real 11 -> 10% de desperdicio).
+        waste = self.patch_quantity("Mussarela", 4).get_json()["product"]
+        self.assertEqual(waste["variation"]["status"], "waste")
+        self.assertAlmostEqual(waste["waste_pct"], 20.0, places=2)
+
+        unit_waste = self.patch_quantity("Caixa", 14).get_json()["product"]
         self.assertEqual(unit_waste["variation"]["status"], "waste")
+        self.assertAlmostEqual(unit_waste["waste_pct"], 10.0, places=2)
 
         invalid = self.client.post("/settings", json={
             "tolerance": {"KG": {"waste_pct": -1}}
@@ -768,7 +815,7 @@ class SystemTestCase(unittest.TestCase):
 
         service_worker = self.client.get("/sw.js").get_data(as_text=True)
         self.assertIn("CACHE_NAME", service_worker)
-        self.assertIn("dominos-static-v4", service_worker)
+        self.assertIn("dominos-static-v5", service_worker)
         self.assertIn("request.mode === 'navigate'", service_worker)
         self.assertNotIn("'/count'", service_worker)
         self.assertEqual(
@@ -884,8 +931,16 @@ class MigrationTestCase(unittest.TestCase):
                 )
             }
             self.assertIn("grams", product_columns)
+            self.assertIn("consumption_per_order", product_columns)
             self.assertIn("grams", item_columns)
             self.assertIn("consolidated", item_columns)
+            self.assertIn("entries_quantity", item_columns)
+            self.assertIn("available_quantity", item_columns)
+            self.assertIn("expected_consumption", item_columns)
+            self.assertIn("real_consumption", item_columns)
+            self.assertIn("waste_pct", item_columns)
+            self.assertIn("surplus_pct", item_columns)
+            self.assertIn("expected_final_balance", item_columns)
             self.assertIn("type", closing_columns)
             self.assertIn("operational_date", closing_columns)
             self.assertIn("started_at", closing_columns)
@@ -909,12 +964,31 @@ class MigrationTestCase(unittest.TestCase):
             serialized = serialize_item(item)
             self.assertEqual(serialized["consolidated"], 8.0)
             self.assertIsNone(serialized["grams"])
+            self.assertFalse(serialized["analysis_available"])
+            self.assertEqual(serialized["classification"], "legacy")
+            self.assertEqual(serialized["variation"]["status"], "legacy")
+            self.assertIsNone(serialized["variation"]["diff"])
+            self.assertIsNone(serialized["expected_consumption"])
+            self.assertIsNone(serialized["real_consumption"])
+            self.assertIsNone(serialized["waste_quantity"])
+            self.assertIsNone(serialized["surplus_quantity"])
+            self.assertEqual(serialized["difference"], -2.0)
 
         detail = client.get("/history/1").get_json()
-        self.assertEqual(detail["items"][0]["consolidated"], 8.0)
-        self.assertEqual(detail["items"][0]["quantity"], 8.0)
+        legacy_item = detail["items"][0]
+        self.assertEqual(legacy_item["consolidated"], 8.0)
+        self.assertEqual(legacy_item["quantity"], 8.0)
+        self.assertEqual(legacy_item["classification"], "legacy")
+        self.assertFalse(legacy_item["analysis_available"])
+        self.assertIsNone(legacy_item["expected_consumption"])
         self.assertEqual(detail["type"], "daily")
         self.assertEqual(detail["operational_date"], "2026-12-13")
+
+        report = client.get("/reports/1").get_json()
+        self.assertEqual(report["rows"][0]["classification"], "legacy")
+        self.assertIsNone(report["rows"][0]["expected_consumption"])
+        pulse = client.get("/reports/1/pulse.csv").get_data(as_text=True)
+        self.assertIn("Mussarela;10;8;KG", pulse)
 
         # Executar novamente nao recria nem falha (migracao idempotente)
         create_app(config)

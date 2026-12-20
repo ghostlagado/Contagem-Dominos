@@ -251,6 +251,21 @@ MIGRATIONS = (
         "created_by_id",
         "ALTER TABLE correction ADD COLUMN created_by_id INTEGER",
     ),
+    (
+        "closing_item",
+        "waste_pct",
+        "ALTER TABLE closing_item ADD COLUMN waste_pct FLOAT",
+    ),
+    (
+        "closing_item",
+        "surplus_pct",
+        "ALTER TABLE closing_item ADD COLUMN surplus_pct FLOAT",
+    ),
+    (
+        "closing_item",
+        "expected_final_balance",
+        "ALTER TABLE closing_item ADD COLUMN expected_final_balance FLOAT",
+    ),
 )
 
 

@@ -1,7 +1,11 @@
 """Acesso ao banco para movimentacoes e volumes de pedidos."""
 
+from decimal import Decimal, ROUND_HALF_UP
+
 from models.stock import OrderVolume, StockEntry
 from utils.db import db
+
+QUANTITY_STEP = Decimal("0.001")
 
 
 class StockRepository:
@@ -20,35 +24,34 @@ class StockRepository:
         )
 
     @staticmethod
-    def entries_totals_for_cycle(cycle):
+    def _sum_entries(query):
         totals = {}
-        if cycle is None:
-            return totals
         rows = (
-            db.session.query(
-                StockEntry.product_id,
-                db.func.coalesce(db.func.sum(StockEntry.quantity), 0.0),
-            )
-            .filter(StockEntry.closing_id == cycle.id)
-            .group_by(StockEntry.product_id)
-            .all()
+            query.with_entities(StockEntry.product_id, StockEntry.quantity).all()
         )
-        for product_id, total in rows:
-            totals[product_id] = round(float(total or 0), 3)
-        return totals
+        for product_id, quantity in rows:
+            value = Decimal(str(quantity or 0))
+            totals[product_id] = totals.get(product_id, Decimal("0")) + value
+        return {
+            product_id: float(
+                total.quantize(QUANTITY_STEP, rounding=ROUND_HALF_UP)
+            )
+            for product_id, total in totals.items()
+        }
+
+    @staticmethod
+    def entries_totals_for_cycle(cycle):
+        if cycle is None:
+            return {}
+        return StockRepository._sum_entries(
+            StockEntry.query.filter(StockEntry.closing_id == cycle.id)
+        )
 
     @staticmethod
     def entries_totals_for_date(day):
-        rows = (
-            db.session.query(
-                StockEntry.product_id,
-                db.func.coalesce(db.func.sum(StockEntry.quantity), 0.0),
-            )
-            .filter(StockEntry.operational_date == day)
-            .group_by(StockEntry.product_id)
-            .all()
+        return StockRepository._sum_entries(
+            StockEntry.query.filter(StockEntry.operational_date == day)
         )
-        return {product_id: round(float(total or 0), 3) for product_id, total in rows}
 
     @staticmethod
     def unlinked_entries_for_date(day):

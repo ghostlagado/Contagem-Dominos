@@ -2,8 +2,8 @@
 
 from repositories.inventory import InventoryRepository
 from repositories.stock import StockRepository
-from services.consumption import ConsumptionAnalysisService, get_default_pct
-from utils.counting import classify, consolidated_quantity
+from services.consumption import ConsumptionAnalysisService
+from utils.counting import consolidated_quantity
 
 
 class InventoryService:
@@ -30,21 +30,17 @@ class InventoryService:
     def product_context(self, product, tolerance=None, entries_map=None, orders=None):
         entries = (entries_map or {}).get(product.id, 0.0)
         orders_value = orders if orders is not None else self.orders_quantity()
+        if orders_value is None and self.cycle is not None:
+            orders_value = self.orders_quantity()
         consolidated = consolidated_quantity(
             product.quantity, product.grams, product.unit
         )
-        analysis = ConsumptionAnalysisService(get_default_pct()).analyze(
+        return ConsumptionAnalysisService.analyze(
             product.od_quantity,
             entries,
             consolidated,
             orders_quantity=orders_value,
             consumption_reference=product.consumption_per_order,
+            unit=product.unit,
+            tolerance=tolerance,
         )
-        if product.quantity is None:
-            variation = {"status": "pending", "diff": None, "pct": None}
-        else:
-            variation = classify(
-                analysis["baseline"], consolidated, product.unit, tolerance
-            )
-        analysis["variation"] = variation
-        return analysis

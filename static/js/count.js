@@ -266,13 +266,12 @@
 		}
 		ordersInput.disabled = !state.cycle;
 		ordersSave.disabled = !state.cycle;
-		const defaultPct = data.default_pct ?? 20;
 		if (data.orders_quantity !== null && data.orders_quantity !== undefined) {
 			ordersHint.innerHTML =
-				`<i class="bi bi-check-circle me-1"></i>${data.orders_quantity} pedido(s) informados: consumo esperado usa a referencia por pedido de cada produto, quando cadastrada.`;
+				`<i class="bi bi-check-circle me-1"></i>${data.orders_quantity} pedido(s) informados: consumo esperado = pedidos x referencia de consumo por pedido de cada produto.`;
 		} else {
 			ordersHint.innerHTML =
-				`<i class="bi bi-percent me-1"></i>Sem pedidos informados: a analise usa o percentual sistemico de ${App.fmtPct(defaultPct)}.`;
+				'<i class="bi bi-info-circle me-1"></i>Sem pedidos informados: o consumo esperado fica indisponivel e nao ha classificacao de desperdicio ou sobra.';
 		}
 	}
 
@@ -326,10 +325,10 @@
 			if (!limits) {
 				return '';
 			}
-			return `${unit}: desperdicio &gt; ${App.fmtPct(limits.waste_pct)} \u00b7 sobra &gt; ${App.fmtPct(limits.surplus_pct)} \u00b7 min. ${App.fmtQty(limits.min_diff)}`;
+			return `${unit}: desperdicio &gt; ${App.fmtPct(limits.waste_pct)} do esperado &middot; sobra &gt; ${App.fmtPct(limits.surplus_pct)} do esperado &middot; min. ${App.fmtQty(limits.min_diff)}`;
 		});
 		document.getElementById('tolerance-hint').innerHTML =
-			`<i class="bi bi-sliders me-1"></i>Tolerancia \u2014 ${parts.join(' | ')} ` +
+			`<i class="bi bi-sliders me-1"></i>Alerta sobre o consumo esperado \u2014 ${parts.join(' | ')} ` +
 			`<a href="/configuracoes" class="link-secondary">ajustar</a>`;
 	}
 
@@ -440,9 +439,7 @@
 
 	function rowHtml(product, unsaved) {
 		const variation = product.variation;
-		const rowClass = variation.status === 'waste' || variation.status === 'surplus'
-			? App.rowClass(variation.status)
-			: '';
+		const rowClass = App.rowClass(variation.status);
 
 		return `
 			<tr data-id="${product.id}" class="${rowClass}">
@@ -477,9 +474,7 @@
 	/* Card mobile com os mesmos campos e alertas da tabela, sem rolagem lateral. */
 	function cardHtml(product, unsaved) {
 		const variation = product.variation;
-		const rowClass = variation.status === 'waste' || variation.status === 'surplus'
-			? App.rowClass(variation.status)
-			: '';
+		const rowClass = App.rowClass(variation.status);
 
 		return `
 			<div class="product-card ${rowClass}" data-id="${product.id}">
@@ -518,21 +513,66 @@
 		`;
 	}
 
+	function analysisLines(product) {
+		const unit = product.unit;
+		const lines = [];
+		const hasValue = (value) => value !== null && value !== undefined;
+		const status = product.variation.status;
+
+		if (status === 'pending') {
+			lines.push('<div class="diff-aux text-secondary">Informe a quantidade para calcular o consumo</div>');
+			return lines;
+		}
+		if (status === 'first') {
+			lines.push('<div class="diff-aux text-secondary">1a contagem: sem base para comparar</div>');
+			return lines;
+		}
+
+		if (hasValue(product.expected_consumption)) {
+			lines.push(
+				`<div class="diff-aux text-secondary">Esperado ${App.fmtQty(product.expected_consumption)} &middot; ` +
+				`Real ${App.fmtQty(product.real_consumption)} ${unit}</div>`
+			);
+			const diff = product.variation_quantity;
+			if (hasValue(diff)) {
+				const pct = App.fmtPct(Math.abs(product.variation_pct));
+				if (diff > 0) {
+					const cls = status === 'waste' ? 'text-danger fw-semibold' : 'text-warning';
+					lines.push(
+						`<div class="diff-aux ${cls}">Desperdicio real +${App.fmtQty(diff)} ${unit} &middot; ${pct}</div>`
+					);
+				} else if (diff < 0) {
+					const cls = status === 'surplus' ? 'text-warning fw-semibold' : 'text-success';
+					lines.push(
+						`<div class="diff-aux ${cls}">Sobra operacional ${App.fmtQty(Math.abs(diff))} ${unit} &middot; ${pct}</div>`
+					);
+				} else {
+					lines.push('<div class="diff-aux text-success">Variacao 0: consumo igual ao esperado</div>');
+				}
+			}
+			if (hasValue(product.expected_final_balance)) {
+				lines.push(
+					`<div class="diff-aux text-secondary">Saldo esperado ${App.fmtQty(product.expected_final_balance)} ${unit}</div>`
+				);
+			}
+		} else if (status === 'no_orders') {
+			lines.push(
+				`<div class="diff-aux text-secondary">Real ${App.fmtQty(product.real_consumption)} ${unit} &middot; sem pedidos para calcular o esperado</div>`
+			);
+		} else if (status === 'missing_reference') {
+			lines.push(
+				`<div class="diff-aux text-secondary">Real ${App.fmtQty(product.real_consumption)} ${unit} &middot; produto sem referencia por pedido</div>`
+			);
+		}
+		return lines;
+	}
+
 	function consolidatedHtml(product) {
 		if (product.consolidated === null || product.consolidated === undefined) {
-			return '<span class="text-secondary">\u2014</span>';
+			return `<span class="text-secondary">\u2014</span>${analysisLines(product).join('')}`;
 		}
-		const variation = product.variation;
-		let aux = '';
-		if (variation.status === 'first') {
-			aux = '<div class="diff-aux text-secondary">1a contagem</div>';
-		} else if (variation.diff !== null && variation.diff !== undefined) {
-			const diff = variation.diff;
-			const sign = diff > 0 ? '+' : diff < 0 ? '\u2212' : '';
-			const cls = diff < 0 ? 'text-danger' : diff > 0 ? 'text-warning' : 'text-secondary';
-			aux = `<div class="diff-aux ${cls}">${sign}${App.fmtQty(Math.abs(diff))} ${product.unit} \u00b7 ${sign}${App.fmtPct(variation.pct)}</div>`;
-		}
-		return `<span class="total">${App.fmtQty(product.consolidated)} ${product.unit}</span>${aux}`;
+		const lines = analysisLines(product).join('');
+		return `<span class="total">Saldo final ${App.fmtQty(product.consolidated)} ${product.unit}</span>${lines}`;
 	}
 
 	function bindInputs() {
@@ -687,8 +727,9 @@
 		document
 			.querySelectorAll(`#products-body tr[data-id="${product.id}"], #products-cards .product-card[data-id="${product.id}"]`)
 			.forEach((node) => {
-				node.classList.toggle('row-waste', product.variation.status === 'waste');
-				node.classList.toggle('row-surplus', product.variation.status === 'surplus');
+				const rowClass = App.rowClass(product.variation.status);
+				node.classList.toggle('row-waste', rowClass === 'row-waste');
+				node.classList.toggle('row-surplus', rowClass === 'row-surplus');
 
 				const consolidated = node.querySelector('.consolidated-cell');
 				if (consolidated) {

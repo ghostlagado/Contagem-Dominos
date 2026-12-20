@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from sqlalchemy import update
 
-from services.consumption import get_default_pct
+from services.consumption import ConsumptionAnalysisService
 from utils.db import db
 
 UNITS = ("KG", "UN")
@@ -252,41 +252,18 @@ def consolidated_quantity(quantity, grams, unit):
     return float(total.quantize(THOUSANDTH, rounding=ROUND_HALF_UP))
 
 
-def classify(od_quantity, quantity, unit, tolerance=None):
-    """Compara a contagem atual com a do dia anterior respeitando a unidade."""
-    if quantity is None:
-        return {"status": "pending", "diff": None, "pct": None}
-    if od_quantity is None:
-        return {"status": "first", "diff": None, "pct": None}
-
-    tolerance = tolerance or get_tolerance()
-    limits = tolerance.get(unit) or DEFAULT_TOLERANCE["UN"]
-
-    previous = Decimal(str(od_quantity))
-    current = Decimal(str(quantity))
-    diff = (current - previous).quantize(THOUSANDTH, rounding=ROUND_HALF_UP)
-    if previous == 0:
-        pct = Decimal("100") if diff else Decimal("0")
-    else:
-        pct = (abs(diff) / abs(previous) * 100).quantize(
-            TENTH, rounding=ROUND_HALF_UP
+def _stock_difference_pct(stock_variation, available):
+    diff = Decimal(str(stock_variation)) if stock_variation is not None else None
+    base = Decimal(str(available)) if available is not None else None
+    if diff is None or base is None:
+        return None
+    if base == 0:
+        return float(Decimal("100")) if diff else 0.0
+    return float(
+        (abs(diff) / abs(base) * 100).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
         )
-
-    min_diff = Decimal(str(limits["min_diff"]))
-    if abs(diff) <= min_diff:
-        status = "normal"
-    elif diff < 0 and pct > Decimal(str(limits["waste_pct"])):
-        status = "waste"
-    elif diff > 0 and pct > Decimal(str(limits["surplus_pct"])):
-        status = "surplus"
-    else:
-        status = "normal"
-
-    return {
-        "status": status,
-        "diff": float(diff),
-        "pct": float(pct),
-    }
+    )
 
 
 def iso(value):
@@ -302,9 +279,16 @@ def serialize_product(product, day=None, tolerance=None, analysis=None):
     consolidated = consolidated_quantity(
         product.quantity, product.grams, product.unit
     )
-    variation = classify(
-        product.od_quantity, consolidated, product.unit, tolerance
-    )
+    if analysis is None:
+        analysis = ConsumptionAnalysisService.analyze(
+            product.od_quantity,
+            0,
+            consolidated,
+            orders_quantity=None,
+            consumption_reference=product.consumption_per_order,
+            unit=product.unit,
+            tolerance=tolerance,
+        )
     data = {
         "id": product.id,
         "name": product.name,
@@ -315,32 +299,48 @@ def serialize_product(product, day=None, tolerance=None, analysis=None):
         "quantity": product.quantity,
         "grams": product.grams,
         "consolidated": consolidated,
+        "physical_balance": consolidated,
         "od_quantity": product.od_quantity,
         "updated_at": iso(product.updated_at),
         "on_system": product.on_system,
         "due_today": is_due(product.repeat, day),
-        "variation": variation,
+        "variation": analysis["variation"],
+        "entries_quantity": analysis["entries_quantity"],
+        "available_quantity": analysis["available_quantity"],
+        "real_consumption": analysis["real_consumption"],
+        "expected_consumption": analysis["expected_consumption"],
+        "expected_final_balance": analysis["expected_final_balance"],
+        "orders_quantity": analysis["orders_quantity"],
+        "consumption_reference": analysis["consumption_reference"],
+        "consumption_source": analysis["consumption_source"],
+        "variation_quantity": analysis["variation_quantity"],
+        "variation_pct": analysis["variation_pct"],
+        "stock_variation": analysis["stock_variation"],
+        "waste_quantity": analysis["waste_quantity"],
+        "waste_pct": analysis["waste_pct"],
+        "surplus_quantity": analysis["surplus_quantity"],
+        "surplus_pct": analysis["surplus_pct"],
+        "deviation_abs": analysis["deviation_abs"],
+        "deviation_pct": analysis["deviation_pct"],
+        "surplus_estimated": analysis["surplus_estimated"],
+        "waste_estimated": analysis["waste_estimated"],
     }
-    if analysis:
-        data.update({
-            "variation": analysis["variation"],
-            "entries_quantity": analysis["entries_quantity"],
-            "available_quantity": analysis["available_quantity"],
-            "real_consumption": analysis["real_consumption"],
-            "expected_consumption": analysis["expected_consumption"],
-            "orders_quantity": analysis["orders_quantity"],
-            "consumption_reference": analysis["consumption_reference"],
-            "consumption_source": analysis["consumption_source"],
-            "deviation_abs": analysis["deviation_abs"],
-            "deviation_pct": analysis["deviation_pct"],
-            "surplus_estimated": analysis["surplus_estimated"],
-            "waste_estimated": analysis["waste_estimated"],
-            "default_pct": analysis["default_pct"],
-        })
     return data
 
 
 def serialize_cycle(cycle, with_tolerance=True):
+    waste_count = cycle.waste_count
+    surplus_count = cycle.surplus_count
+    if cycle.status == "closed" and cycle.items:
+        tolerance = cycle_tolerance(cycle)
+        items = [serialize_item(item, tolerance) for item in cycle.items]
+        if any(item["analysis_available"] for item in items):
+            waste_count = sum(
+                1 for item in items if item["classification"] == "waste"
+            )
+            surplus_count = sum(
+                1 for item in items if item["classification"] == "surplus"
+            )
     data = {
         "id": cycle.id,
         "type": cycle.type,
@@ -349,8 +349,8 @@ def serialize_cycle(cycle, with_tolerance=True):
         "finished_at": iso(cycle.finished_at),
         "status": cycle.status,
         "products_count": cycle.products_count,
-        "waste_count": cycle.waste_count,
-        "surplus_count": cycle.surplus_count,
+        "waste_count": waste_count,
+        "surplus_count": surplus_count,
         "orders_quantity": cycle.orders_quantity,
         "default_pct": cycle.default_pct,
         "entries_count": cycle.entries_count,
@@ -367,24 +367,15 @@ def closing_summary(cycle):
     return serialize_cycle(cycle)
 
 
-def serialize_item(item):
+def serialize_item(item, tolerance=None):
     # Fechamentos antigos nao possuem gramagem/consolidado: usa a quantidade
     consolidated = (
         item.consolidated if item.consolidated is not None else item.quantity
     )
-    return {
-        "id": item.id,
-        "product_id": item.product_id,
-        "product_name": item.product_name,
-        "unit": item.unit,
-        "repeat": item.repeat,
+    snapshot = {
         "od_quantity": item.od_quantity,
         "quantity": item.quantity,
-        "grams": item.grams,
         "consolidated": consolidated,
-        "difference": item.difference,
-        "difference_pct": item.difference_pct,
-        "classification": item.classification,
         "entries_quantity": item.entries_quantity,
         "available_quantity": item.available_quantity,
         "orders_quantity": item.orders_quantity,
@@ -396,6 +387,48 @@ def serialize_item(item):
         "deviation_pct": item.deviation_pct,
         "surplus_estimated": item.surplus_estimated,
         "waste_estimated": item.waste_estimated,
+        "waste_pct": item.waste_pct,
+        "surplus_pct": item.surplus_pct,
+        "expected_final_balance": item.expected_final_balance,
+    }
+    derived = ConsumptionAnalysisService.from_snapshot(
+        snapshot, item.unit, tolerance
+    )
+    return {
+        "id": item.id,
+        "product_id": item.product_id,
+        "product_name": item.product_name,
+        "unit": item.unit,
+        "repeat": item.repeat,
+        "od_quantity": item.od_quantity,
+        "quantity": item.quantity,
+        "grams": item.grams,
+        "consolidated": consolidated,
+        "physical_balance": consolidated,
+        "difference": item.difference,
+        "difference_pct": item.difference_pct,
+        "classification": derived["variation"]["status"],
+        "entries_quantity": derived["entries_quantity"],
+        "available_quantity": derived["available_quantity"],
+        "orders_quantity": derived["orders_quantity"],
+        "consumption_reference": derived["consumption_reference"],
+        "expected_consumption": derived["expected_consumption"],
+        "real_consumption": derived["real_consumption"],
+        "consumption_source": derived["consumption_source"],
+        "expected_final_balance": derived["expected_final_balance"],
+        "stock_variation": derived["stock_variation"],
+        "variation_quantity": derived["variation_quantity"],
+        "variation_pct": derived["variation_pct"],
+        "waste_quantity": derived["waste_quantity"],
+        "waste_pct": derived["waste_pct"],
+        "surplus_quantity": derived["surplus_quantity"],
+        "surplus_pct": derived["surplus_pct"],
+        "deviation_abs": derived["deviation_abs"],
+        "deviation_pct": derived["deviation_pct"],
+        "surplus_estimated": derived["surplus_estimated"],
+        "waste_estimated": derived["waste_estimated"],
+        "variation": derived["variation"],
+        "analysis_available": derived["analysis_available"],
     }
 
 
@@ -414,7 +447,8 @@ def serialize_correction(correction):
 def serialize_closing(cycle, with_items=False, with_corrections=False):
     data = serialize_cycle(cycle)
     if with_items:
-        data["items"] = [serialize_item(item) for item in cycle.items]
+        tolerance = cycle_tolerance(cycle)
+        data["items"] = [serialize_item(item, tolerance) for item in cycle.items]
     if with_corrections:
         data["corrections"] = [
             serialize_correction(correction)
@@ -535,14 +569,11 @@ def close_cycle(user_id=None):
         tolerance = cycle_tolerance(cycle)
 
         from models.stock import StockEntry
-        from services.consumption import ConsumptionAnalysisService
         from services.inventory import InventoryService
 
         inventory = InventoryService(cycle)
         entries_map = inventory.entries_map()
         orders = inventory.orders_quantity()
-        default_pct = get_default_pct()
-        analysis_service = ConsumptionAnalysisService(default_pct)
         entries_count = StockEntry.query.filter_by(closing_id=cycle.id).count()
 
         variations = []
@@ -551,17 +582,15 @@ def close_cycle(user_id=None):
                 product.quantity, product.grams, product.unit
             )
             entries = entries_map.get(product.id, 0.0)
-            analysis = analysis_service.analyze(
+            analysis = ConsumptionAnalysisService.analyze(
                 product.od_quantity,
                 entries,
                 consolidated,
                 orders_quantity=orders,
                 consumption_reference=product.consumption_per_order,
+                unit=product.unit,
+                tolerance=tolerance,
             )
-            variation = classify(
-                analysis["baseline"], consolidated, product.unit, tolerance
-            )
-            analysis["variation"] = variation
             variations.append((product, consolidated, analysis))
         waste_count = sum(
             1
@@ -585,7 +614,7 @@ def close_cycle(user_id=None):
                 waste_count=waste_count,
                 surplus_count=surplus_count,
                 orders_quantity=orders,
-                default_pct=default_pct,
+                default_pct=None,
                 entries_count=entries_count,
                 closed_by_id=user_id,
             )
@@ -597,7 +626,6 @@ def close_cycle(user_id=None):
             )
 
         for product, consolidated, analysis in variations:
-            variation = analysis["variation"]
             db.session.add(
                 ClosingItem(
                     closing_id=cycle.id,
@@ -609,9 +637,12 @@ def close_cycle(user_id=None):
                     quantity=product.quantity,
                     grams=product.grams,
                     consolidated=consolidated,
-                    difference=variation["diff"],
-                    difference_pct=variation["pct"],
-                    classification=variation["status"],
+                    difference=analysis["stock_variation"],
+                    difference_pct=_stock_difference_pct(
+                        analysis["stock_variation"],
+                        analysis["available_quantity"],
+                    ),
+                    classification=analysis["variation"]["status"],
                     entries_quantity=analysis["entries_quantity"],
                     available_quantity=analysis["available_quantity"],
                     orders_quantity=analysis["orders_quantity"],
@@ -623,6 +654,9 @@ def close_cycle(user_id=None):
                     deviation_pct=analysis["deviation_pct"],
                     surplus_estimated=analysis["surplus_estimated"],
                     waste_estimated=analysis["waste_estimated"],
+                    waste_pct=analysis["waste_pct"],
+                    surplus_pct=analysis["surplus_pct"],
+                    expected_final_balance=analysis["expected_final_balance"],
                 )
             )
 

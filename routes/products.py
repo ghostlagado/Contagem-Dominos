@@ -1,3 +1,5 @@
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
 from flask import Blueprint, jsonify, request as rq
 from sqlalchemy import func
 
@@ -45,16 +47,17 @@ def _parse_consumption_reference(raw):
         return None, None
     text = str(raw).strip().replace(",", ".")
     try:
-        value = float(text)
-    except (TypeError, ValueError):
+        value = Decimal(text)
+    except (InvalidOperation, ValueError):
         return None, "Referencia de consumo por pedido invalida."
-    if value != value or value in (float("inf"), float("-inf")):
+    if not value.is_finite():
         return None, "Referencia de consumo por pedido invalida."
     if value < 0:
         return None, "A referencia de consumo nao pode ser negativa."
     if value > 1_000_000:
         return None, "Referencia de consumo acima do limite permitido."
-    return round(value, 3), None
+    rounded = value.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    return float(rounded), None
 
 
 @products_bp.get("")

@@ -709,7 +709,7 @@ class SecurityTestCase(unittest.TestCase):
         self.assertNotIn("mobile-dock", login_page)
 
         sw = admin.get("/sw.js").get_data(as_text=True)
-        self.assertIn("dominos-static-v4", sw)
+        self.assertIn("dominos-static-v5", sw)
         self.assertIn("/static/js/theme.js", sw)
         self.assertIn("request.mode === 'navigate'", sw)
         self.assertNotIn("'/count'", sw)

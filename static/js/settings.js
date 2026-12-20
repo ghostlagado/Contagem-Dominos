@@ -6,13 +6,11 @@
 		defaults: null,
 		units: ['KG', 'UN'],
 		cutoff: '',
-		defaultPct: 20,
 	};
 
 	const cards = document.getElementById('settings-cards');
 	const saveButton = document.getElementById('save-settings');
 	const cutoffInput = document.getElementById('cutoff');
-	const defaultPctInput = document.getElementById('default-pct');
 	const themeOptions = document.getElementById('theme-options');
 	const modeOptions = document.getElementById('mode-options');
 	const particlesToggle = document.getElementById('particles-toggle');
@@ -122,11 +120,7 @@
 		state.defaults = result.data.defaults;
 		state.units = result.data.units || ['KG', 'UN'];
 		state.cutoff = result.data.cutoff || '';
-		state.defaultPct = result.data.default_pct ?? 20;
 		cutoffInput.value = state.cutoff;
-		if (defaultPctInput) {
-			defaultPctInput.value = App.inputValue(state.defaultPct);
-		}
 		render();
 	}
 
@@ -189,12 +183,6 @@
 			};
 		}
 
-		const defaultPct = Number(defaultPctInput ? defaultPctInput.value : state.defaultPct);
-		if (!Number.isFinite(defaultPct) || defaultPct < 0 || defaultPct > 1000) {
-			App.toast('Informe um percentual padrao de consumo valido (0 a 1000%).', 'warning');
-			return;
-		}
-
 		saveButton.disabled = true;
 		saveButton.querySelector('.spinner-border').classList.remove('d-none');
 
@@ -203,7 +191,6 @@
 			body: {
 				tolerance,
 				cutoff: cutoffInput.value.trim(),
-				default_pct: defaultPct,
 			},
 		});
 
@@ -217,11 +204,7 @@
 
 		state.tolerance = result.data.tolerance;
 		state.cutoff = result.data.cutoff || '';
-		state.defaultPct = result.data.default_pct ?? defaultPct;
 		cutoffInput.value = state.cutoff;
-		if (defaultPctInput) {
-			defaultPctInput.value = App.inputValue(state.defaultPct);
-		}
 		App.toast('Configuracoes salvas.', 'success');
 		render();
 	}

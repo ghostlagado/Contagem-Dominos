@@ -18,21 +18,45 @@ window.App = (() => {
 		};
 	const STATUS = {
 		waste: {
-			label: 'Desperdicio',
+			label: 'Desperdicio excessivo',
 			icon: 'bi-exclamation-octagon-fill',
 			badge: 'badge-soft-danger',
 			row: 'row-waste',
 		},
+		above_expected: {
+			label: 'Acima do esperado',
+			icon: 'bi-arrow-up-right-circle-fill',
+			badge: 'badge-soft-warning',
+			row: '',
+		},
 		surplus: {
-			label: 'Sobra',
+			label: 'Sobra excessiva',
 			icon: 'bi-arrow-up-circle-fill',
 			badge: 'badge-soft-warning',
 			row: 'row-surplus',
+		},
+		below_expected: {
+			label: 'Abaixo do esperado',
+			icon: 'bi-arrow-down-right-circle-fill',
+			badge: 'badge-soft-success',
+			row: '',
 		},
 		normal: {
 			label: 'Normal',
 			icon: 'bi-check-circle-fill',
 			badge: 'badge-soft-success',
+			row: '',
+		},
+		no_orders: {
+			label: 'Sem pedidos',
+			icon: 'bi-bag-x',
+			badge: 'badge-soft-secondary',
+			row: '',
+		},
+		missing_reference: {
+			label: 'Sem referencia',
+			icon: 'bi-slash-circle',
+			badge: 'badge-soft-secondary',
 			row: '',
 		},
 		first: {
@@ -44,6 +68,12 @@ window.App = (() => {
 		pending: {
 			label: 'Pendente',
 			icon: 'bi-hourglass-split',
+			badge: 'badge-soft-secondary',
+			row: '',
+		},
+		legacy: {
+			label: 'Historico legado',
+			icon: 'bi-archive',
 			badge: 'badge-soft-secondary',
 			row: '',
 		},
@@ -223,7 +253,7 @@ window.App = (() => {
 		if (!Number.isFinite(number)) {
 			return '';
 		}
-		return `${number.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+		return `${number.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
 	}
 
 	function dateParts(dateStr) {
@@ -274,7 +304,8 @@ window.App = (() => {
 	function variationBadge(variation) {
 		const status = (variation && variation.status) || 'pending';
 		const meta = STATUS[status] || STATUS.pending;
-		const pct = status === 'waste' || status === 'surplus'
+		const withPct = ['waste', 'surplus', 'above_expected', 'below_expected', 'normal'];
+		const pct = variation && withPct.includes(status)
 			? fmtPct(variation.pct)
 			: '';
 		const suffix = pct ? ` ${pct}` : '';

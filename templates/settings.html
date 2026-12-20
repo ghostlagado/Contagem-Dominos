@@ -95,19 +95,14 @@
 		<i class="bi bi-graph-up-arrow me-1"></i>Analise de consumo
 	</div>
 	<div class="card-body">
-		<div class="row g-3 align-items-start">
-			<div class="col-md-4 col-lg-3">
-				<label for="default-pct" class="form-label small">Percentual padrao de consumo (%)</label>
-				<input id="default-pct" class="form-control" type="number" min="0" max="1000" step="0.1" aria-describedby="default-pct-help">
-				<div class="form-text">Padrao: 20%</div>
-			</div>
-			<div class="col-md-8 col-lg-9">
-				<p class="small text-secondary mb-0" id="default-pct-help">
-					Usado como referencia de consumo esperado quando a quantidade de pedidos do dia nao e informada.
-					Quando houver pedidos e referencia de consumo cadastrada no produto, o calculo usa a referencia do produto.
-				</p>
-			</div>
-		</div>
+		<p class="small text-secondary mb-2">
+			O consumo esperado e calculado por produto: <strong>quantidade de pedidos do dia x referencia de consumo por pedido</strong>.
+			A referencia e cadastrada na unidade do produto (KG ou UN) na tela de Produtos.
+		</p>
+		<p class="small text-secondary mb-0">
+			Sem pedidos informados ou sem referencia cadastrada, o consumo esperado fica indisponivel e o produto nao recebe classificacao de desperdicio ou sobra.
+			Nao existe percentual padrao artificial de consumo.
+		</p>
 	</div>
 </div>
 
@@ -134,8 +129,9 @@
 
 <div class="alert alert-secondary small">
 	<i class="bi bi-info-circle me-1"></i>
-	A variacao e calculada sobre a quantidade anterior. Diferencas menores ou iguais ao minimo configurado sao ignoradas.
-	Desperdicio excessivo exibe alerta vermelho; sobra excessiva exibe alerta laranja.
+	O consumo real e a disponibilidade menos o saldo final (anterior + entradas - saldo final).
+	O desperdicio real e o consumo acima do esperado; a sobra operacional e o consumo abaixo do esperado.
+	Diferencas menores ou iguais ao minimo configurado sao ignoradas. Desperdicio excessivo exibe alerta vermelho; sobra excessiva exibe alerta laranja.
 </div>
 
 <div class="row g-3" id="settings-cards">

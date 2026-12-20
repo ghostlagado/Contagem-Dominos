@@ -4,7 +4,7 @@ import csv
 import io
 
 from models.counting import Closing
-from utils.counting import closing_summary
+from utils.counting import closing_summary, cycle_tolerance, serialize_item
 
 
 def number(value):
@@ -23,31 +23,42 @@ class ReportService:
 
     @staticmethod
     def rows(closing):
+        tolerance = cycle_tolerance(closing)
         rows = []
         for item in closing.items:
+            data = serialize_item(item, tolerance)
             rows.append({
-                "product": item.product_name,
-                "product_id": item.product_id,
-                "od_quantity": item.od_quantity,
-                "quantity": item.quantity,
-                "grams": item.grams,
-                "consolidated": (
-                    item.consolidated
-                    if item.consolidated is not None
-                    else item.quantity
-                ),
-                "unit": item.unit,
-                "classification": item.classification,
-                "difference": item.difference,
-                "difference_pct": item.difference_pct,
-                "entries_quantity": item.entries_quantity,
-                "available_quantity": item.available_quantity,
-                "expected_consumption": item.expected_consumption,
-                "real_consumption": item.real_consumption,
-                "deviation_abs": item.deviation_abs,
-                "deviation_pct": item.deviation_pct,
-                "surplus_estimated": item.surplus_estimated,
-                "waste_estimated": item.waste_estimated,
+                "product": data["product_name"],
+                "product_id": data["product_id"],
+                "od_quantity": data["od_quantity"],
+                "quantity": data["quantity"],
+                "grams": data["grams"],
+                "consolidated": data["consolidated"],
+                "physical_balance": data["physical_balance"],
+                "unit": data["unit"],
+                "classification": data["classification"],
+                "difference": data["difference"],
+                "difference_pct": data["difference_pct"],
+                "variation": data["variation"],
+                "entries_quantity": data["entries_quantity"],
+                "available_quantity": data["available_quantity"],
+                "orders_quantity": data["orders_quantity"],
+                "consumption_reference": data["consumption_reference"],
+                "consumption_source": data["consumption_source"],
+                "expected_consumption": data["expected_consumption"],
+                "real_consumption": data["real_consumption"],
+                "expected_final_balance": data["expected_final_balance"],
+                "variation_quantity": data["variation_quantity"],
+                "variation_pct": data["variation_pct"],
+                "waste_quantity": data["waste_quantity"],
+                "waste_pct": data["waste_pct"],
+                "surplus_quantity": data["surplus_quantity"],
+                "surplus_pct": data["surplus_pct"],
+                "deviation_abs": data["deviation_abs"],
+                "deviation_pct": data["deviation_pct"],
+                "surplus_estimated": data["surplus_estimated"],
+                "waste_estimated": data["waste_estimated"],
+                "analysis_available": data["analysis_available"],
             })
         return rows
 
