@@ -98,59 +98,23 @@
 			`${App.formatShortDate(closing.operational_date)} \u00b7 Contagem ${App.cycleTypeLabel(closing.type).toLowerCase()} #${closing.id}`;
 		document.getElementById('report-meta').textContent =
 			`Aberto em ${App.formatDateTime(closing.started_at)} \u00b7 Finalizado em ${App.formatDateTime(closing.finished_at)} \u00b7 ` +
-			`${closing.products_count} produto(s) \u00b7 ${closing.waste_count} desperdicio(s), ${closing.surplus_count} sobra(s)`;
+			`${closing.products_count} produto(s)`;
 
 		rows.innerHTML = reportRows.map((row) => {
-			const has = (value) => value !== null && value !== undefined;
-			const unit = row.unit;
-			const status = (row.variation && row.variation.status) || row.classification || 'legacy';
-			const lines = [];
-			if (!row.analysis_available) {
-				lines.push('<div class="diff-aux text-secondary">Fechamento legado sem base de consumo</div>');
-			} else if (status === 'first') {
-				lines.push('<div class="diff-aux text-secondary">1a contagem</div>');
-			} else if (has(row.expected_consumption)) {
-				lines.push(
-					`<div class="diff-aux text-secondary">Esperado ${App.fmtQty(row.expected_consumption)} &middot; ` +
-					`Real ${App.fmtQty(row.real_consumption)} ${unit}</div>`
-				);
-				const diff = row.variation_quantity;
-				if (has(diff)) {
-					const pct = App.fmtPct(Math.abs(row.variation_pct));
-					if (diff > 0) {
-						const cls = status === 'waste' ? 'text-danger fw-semibold' : 'text-warning';
-						lines.push(`<div class="diff-aux ${cls}">Desperdicio real +${App.fmtQty(diff)} ${unit} &middot; ${pct}</div>`);
-					} else if (diff < 0) {
-						const cls = status === 'surplus' ? 'text-warning fw-semibold' : 'text-success';
-						lines.push(`<div class="diff-aux ${cls}">Sobra operacional ${App.fmtQty(Math.abs(diff))} ${unit} &middot; ${pct}</div>`);
-					} else {
-						lines.push('<div class="diff-aux text-success">Variacao 0: consumo igual ao esperado</div>');
-					}
-				}
-				if (has(row.expected_final_balance)) {
-					lines.push(`<div class="diff-aux text-secondary">Saldo esperado ${App.fmtQty(row.expected_final_balance)} ${unit}</div>`);
-				}
-			} else if (status === 'no_orders') {
-				lines.push(`<div class="diff-aux text-secondary">Real ${App.fmtQty(row.real_consumption)} ${unit} &middot; sem pedidos</div>`);
-			} else if (status === 'missing_reference') {
-				lines.push(`<div class="diff-aux text-secondary">Real ${App.fmtQty(row.real_consumption)} ${unit} &middot; sem referencia por pedido</div>`);
-			}
-			const diffBadge = App.variationBadge(row.variation || { status });
 			const grams = row.grams === null || row.grams === undefined
 				? '<span class="text-secondary">\u2014</span>'
 				: App.fmtQty(row.grams);
+			const total = row.consolidated === null || row.consolidated === undefined
+				? App.fmtQty(row.quantity)
+				: App.fmtQty(row.consolidated);
 			return `
-				<tr class="${App.rowClass(status)}">
+				<tr>
 					<td class="fw-semibold">${App.escapeHtml(row.product)}</td>
 					<td class="text-end num">${App.fmtQty(row.od_quantity)}</td>
-					<td class="text-end num">${App.fmtQty(row.quantity)}</td>
+					<td class="text-end num fw-semibold">${App.fmtQty(row.quantity)}</td>
 					<td class="text-end num">${grams}</td>
-					<td class="text-end num fw-semibold consolidated-cell">
-						<span class="total">${App.fmtQty(row.consolidated)} ${unit}</span>
-						${lines.join('')}
-					</td>
+					<td class="text-end num">${total}</td>
 					<td class="text-center"><span class="badge unit-badge">${row.unit}</span></td>
-					<td class="text-end">${diffBadge}</td>
 				</tr>
 			`;
 		}).join('');

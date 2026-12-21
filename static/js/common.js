@@ -18,33 +18,33 @@ window.App = (() => {
 		};
 	const STATUS = {
 		waste: {
-			label: 'Desperdicio excessivo',
-			icon: 'bi-exclamation-octagon-fill',
-			badge: 'badge-soft-danger',
-			row: 'row-waste',
+			label: 'Contado',
+			icon: 'bi-check2-circle',
+			badge: 'badge-soft-secondary',
+			row: '',
 		},
 		above_expected: {
-			label: 'Acima do esperado',
-			icon: 'bi-arrow-up-right-circle-fill',
-			badge: 'badge-soft-warning',
+			label: 'Contado',
+			icon: 'bi-check2-circle',
+			badge: 'badge-soft-secondary',
 			row: '',
 		},
 		surplus: {
-			label: 'Sobra excessiva',
-			icon: 'bi-arrow-up-circle-fill',
-			badge: 'badge-soft-warning',
-			row: 'row-surplus',
+			label: 'Contado',
+			icon: 'bi-check2-circle',
+			badge: 'badge-soft-secondary',
+			row: '',
 		},
 		below_expected: {
-			label: 'Abaixo do esperado',
-			icon: 'bi-arrow-down-right-circle-fill',
-			badge: 'badge-soft-success',
+			label: 'Contado',
+			icon: 'bi-check2-circle',
+			badge: 'badge-soft-secondary',
 			row: '',
 		},
 		normal: {
-			label: 'Normal',
-			icon: 'bi-check-circle-fill',
-			badge: 'badge-soft-success',
+			label: 'Contado',
+			icon: 'bi-check2-circle',
+			badge: 'badge-soft-secondary',
 			row: '',
 		},
 		no_orders: {
@@ -192,7 +192,9 @@ window.App = (() => {
 		if (token) {
 			options.headers['X-CSRF-Token'] = token;
 		}
-		if (body !== null) {
+		if (body instanceof FormData) {
+			options.body = body;
+		} else if (body !== null) {
 			options.headers['Content-Type'] = 'application/json';
 			options.body = JSON.stringify(body);
 		}
@@ -303,13 +305,13 @@ window.App = (() => {
 
 	function variationBadge(variation) {
 		const status = (variation && variation.status) || 'pending';
-		const meta = STATUS[status] || STATUS.pending;
-		const withPct = ['waste', 'surplus', 'above_expected', 'below_expected', 'normal'];
-		const pct = variation && withPct.includes(status)
-			? fmtPct(variation.pct)
-			: '';
-		const suffix = pct ? ` ${pct}` : '';
-		return `<span class="badge ${meta.badge}"><i class="bi ${meta.icon} me-1"></i>${meta.label}${suffix}</span>`;
+		if (status === 'pending') {
+			return '<span class="badge badge-soft-secondary"><i class="bi bi-hourglass-split me-1"></i>Pendente</span>';
+		}
+		if (status === 'first') {
+			return '<span class="badge badge-soft-secondary"><i class="bi bi-flag me-1"></i>1a contagem</span>';
+		}
+		return '<span class="badge badge-soft-secondary"><i class="bi bi-check2-circle me-1"></i>Contado</span>';
 	}
 
 	function statusMeta(status) {

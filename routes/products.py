@@ -1,7 +1,8 @@
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-from flask import Blueprint, jsonify, request as rq
+from flask import Blueprint, Response, jsonify, request as rq
 from sqlalchemy import func
+from sqlalchemy.exc import SQLAlchemyError
 
 from models.counting import ClosingItem
 from models.product import Product
@@ -18,6 +19,7 @@ from utils.counting import (
 from utils.db import db
 from utils.http import payload
 from utils.infos import BadRequest, Conflict, Created, NotFound, Success
+from utils.spreadsheet import SpreadsheetError, normalize_header, parse_spreadsheet
 
 # Blueprint dos produtos
 products_bp = Blueprint("Produtos", __name__)
@@ -72,6 +74,197 @@ def get():
     day = current_count_date()
     tolerance = get_tolerance()
     return jsonify([serialize_product(item, day, tolerance) for item in products]), 200
+
+
+@products_bp.get("/import/template")
+@permission_required("products.manage")
+def import_template():
+    content = "Nome;Unidade;Frequencia;Categoria\r\n"
+    return Response(
+        "\ufeff" + content,
+        mimetype="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": "attachment; filename=modelo_produtos.csv",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+def _normalize_repeat(raw):
+    value = normalize_header(raw)
+    if not value:
+        return "daily"
+    if value in ("daily", "diaria", "diario", "d"):
+        return "daily"
+    if value in ("weekly", "semanal", "semana", "w"):
+        return "weekly"
+    return None
+
+
+@products_bp.post("/import")
+@permission_required("products.manage")
+def import_products():
+    file = rq.files.get("file")
+    if file is None or not file.filename:
+        return jsonify({
+            "ok": False,
+            "status": "BadRequest",
+            "msg": "Selecione uma planilha CSV ou XLSX.",
+            "errors": ["Selecione uma planilha CSV ou XLSX."],
+        }), 400
+    if rq.content_length and rq.content_length > 2 * 1024 * 1024:
+        return jsonify({
+            "ok": False,
+            "status": "BadRequest",
+            "msg": "A planilha deve ter no maximo 2 MB.",
+            "errors": ["A planilha deve ter no maximo 2 MB."],
+        }), 400
+
+    try:
+        rows = parse_spreadsheet(file.filename, file.read())
+    except SpreadsheetError as error:
+        return jsonify({
+            "ok": False,
+            "status": "BadRequest",
+            "msg": str(error),
+            "errors": [str(error)],
+        }), 400
+
+    header_index = None
+    header = None
+    for index, row in enumerate(rows):
+        if any(str(cell).strip() for cell in row):
+            header_index = index
+            header = [normalize_header(cell) for cell in row]
+            break
+    if header is None:
+        return jsonify({
+            "ok": False,
+            "status": "BadRequest",
+            "msg": "A planilha esta vazia.",
+            "errors": ["A planilha esta vazia."],
+        }), 400
+
+    aliases = {
+        "name": ("nome", "nome do produto", "produto", "name", "descricao"),
+        "unit": ("unidade", "unidade de medida", "un", "unit", "medida"),
+        "repeat": ("frequencia", "frequencia de contagem", "repeat", "periodicidade"),
+        "category": ("categoria", "category", "grupo"),
+    }
+    columns = {}
+    for field, names in aliases.items():
+        for index, value in enumerate(header):
+            if value in names:
+                columns[field] = index
+                break
+
+    errors = []
+    if "name" not in columns:
+        errors.append("A planilha precisa da coluna Nome.")
+    if "unit" not in columns:
+        errors.append("A planilha precisa da coluna Unidade.")
+    if errors:
+        return jsonify({
+            "ok": False,
+            "status": "BadRequest",
+            "msg": "Colunas obrigatorias ausentes: " + "; ".join(errors),
+            "errors": errors,
+        }), 400
+
+    def value_at(row, field):
+        index = columns.get(field)
+        if index is None or index >= len(row):
+            return ""
+        return str(row[index] or "").strip()
+
+    existing_names = {
+        name.lower() for (name,) in db.session.query(Product.name).all()
+    }
+    seen = set()
+    parsed = []
+    for offset, row in enumerate(rows[header_index + 1:], start=header_index + 2):
+        if not any(str(cell).strip() for cell in row):
+            continue
+        name = value_at(row, "name")
+        unit = value_at(row, "unit").upper()
+        repeat = _normalize_repeat(value_at(row, "repeat"))
+        category = value_at(row, "category") or None
+
+        if not name:
+            errors.append(f"Linha {offset}: informe o nome do produto.")
+            continue
+        if len(name) > 120:
+            errors.append(f"Linha {offset}: o nome deve ter no maximo 120 caracteres.")
+            continue
+        if unit not in UNITS:
+            errors.append(f"Linha {offset}: unidade invalida para '{name}'. Use KG ou UN.")
+            continue
+        if repeat not in REPEATS:
+            errors.append(f"Linha {offset}: frequencia invalida para '{name}'. Use daily ou weekly.")
+            continue
+        if category and len(category) > 60:
+            errors.append(f"Linha {offset}: a categoria deve ter no maximo 60 caracteres.")
+            continue
+        key = name.lower()
+        if key in existing_names:
+            errors.append(f"Linha {offset}: ja existe um produto com o nome '{name}'.")
+            continue
+        if key in seen:
+            errors.append(f"Linha {offset}: produto '{name}' repetido na planilha.")
+            continue
+        seen.add(key)
+        parsed.append({
+            "name": name,
+            "unit": unit,
+            "repeat": repeat,
+            "category": category,
+        })
+
+    if errors:
+        return jsonify({
+            "ok": False,
+            "status": "BadRequest",
+            "msg": errors[0] if len(errors) == 1 else f"{len(errors)} erro(s) na planilha. Nenhum produto foi criado.",
+            "errors": errors,
+        }), 400
+    if not parsed:
+        return jsonify({
+            "ok": False,
+            "status": "BadRequest",
+            "msg": "Nenhum produto encontrado na planilha.",
+            "errors": ["Nenhum produto encontrado na planilha."],
+        }), 400
+
+    created = []
+    try:
+        for item in parsed:
+            product = Product(
+                name=item["name"],
+                unit=item["unit"],
+                repeat=item["repeat"],
+                category=item["category"],
+            )
+            db.session.add(product)
+            created.append(product)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        return jsonify({
+            "ok": False,
+            "status": "Conflict",
+            "msg": "Nao foi possivel importar os produtos. Nenhum produto foi criado.",
+            "errors": ["Nao foi possivel importar os produtos."],
+        }), 409
+
+    day = current_count_date()
+    tolerance = get_tolerance()
+    return jsonify({
+        "ok": True,
+        "status": "Created",
+        "msg": f"{len(created)} produto(s) importado(s) com sucesso.",
+        "created_count": len(created),
+        "products": [serialize_product(item, day, tolerance) for item in created],
+    }), 201
 
 
 @products_bp.post("")

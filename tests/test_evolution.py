@@ -531,7 +531,9 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertIn('data-theme-value="christmas"', settings)
         self.assertIn("Natal Domino", settings)
         self.assertNotIn('id="default-pct"', settings)
-        self.assertIn("Nao existe percentual padrao artificial de consumo", settings)
+        self.assertIn("Virada operacional", settings)
+        self.assertIn("Horario de virada", settings)
+        self.assertNotIn("Tolerancia", settings)
 
         theme_js = self.client.get("/static/js/theme.js").get_data(as_text=True)
         self.assertIn("christmas:", theme_js)
@@ -551,7 +553,7 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertIn(".app-navbar::after", css)
 
         sw = self.client.get("/sw.js").get_data(as_text=True)
-        self.assertIn("dominos-static-v5", sw)
+        self.assertIn("dominos-static-v7", sw)
         self.assertIn("/static/js/stock.js", sw)
         self.assertIn("/static/js/dashboard.js", sw)
 

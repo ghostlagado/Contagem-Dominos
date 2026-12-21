@@ -79,7 +79,19 @@ def parse_orders(raw, allow_empty=False):
 class StockEntryService:
     """Registra cada recebimento individualmente, sem alterar a contagem atual."""
 
-    def create(self, data):
+    def _current_actor(self, data):
+        user = None
+        try:
+            from services.auth import get_current_user
+
+            user = get_current_user()
+        except RuntimeError:
+            user = None
+        actor = user.username if user is not None else data.get("actor")
+        actor = str(actor).strip()[:80] if actor else "operacao-local"
+        return user, actor
+
+    def _prepare(self, data, cycle, operational_date, user, actor):
         if not isinstance(data, dict):
             raise StockError("Dados da entrada invalidos.")
 
@@ -92,7 +104,7 @@ class StockEntryService:
 
         product = db.session.get(Product, product_id)
         if product is None:
-            raise StockError("Produto nao encontrado.", 404)
+            raise StockError(f"Produto {product_id} nao encontrado.", 404)
 
         entered_unit = str(data.get("unit") or product.unit).strip().upper()
         if entered_unit not in ENTRY_UNITS:
@@ -112,11 +124,9 @@ class StockEntryService:
 
         if entered_unit == "GR":
             base_quantity = entered_decimal / Decimal(1000)
-            stored_entered = entered_decimal.quantize(THOUSANDTH, rounding=ROUND_HALF_UP)
         else:
             base_quantity = entered_decimal
-            stored_entered = entered_decimal.quantize(THOUSANDTH, rounding=ROUND_HALF_UP)
-
+        stored_entered = entered_decimal.quantize(THOUSANDTH, rounding=ROUND_HALF_UP)
         base_quantity = base_quantity.quantize(THOUSANDTH, rounding=ROUND_HALF_UP)
         if base_quantity <= 0:
             raise StockError("A quantidade recebida deve ser maior que zero.")
@@ -125,20 +135,8 @@ class StockEntryService:
         note = str(note).strip() if note is not None else ""
         if len(note) > 300:
             raise StockError("A observacao deve ter no maximo 300 caracteres.")
-        user = None
-        try:
-            from services.auth import get_current_user
-
-            user = get_current_user()
-        except RuntimeError:
-            user = None
-        actor = user.username if user is not None else data.get("actor")
-        actor = str(actor).strip()[:80] if actor else "operacao-local"
 
         occurred_at = _parse_occurred_at(data.get("occurred_at"))
-        cycle = current_cycle()
-        operational_date = cycle.operational_date if cycle else current_count_date()
-
         entry = StockEntry(
             product_id=product.id,
             product_name=product.name,
@@ -153,6 +151,13 @@ class StockEntryService:
             operational_date=operational_date,
             closing_id=cycle.id if cycle else None,
         )
+        return entry, product
+
+    def create(self, data):
+        cycle = current_cycle()
+        operational_date = cycle.operational_date if cycle else current_count_date()
+        user, actor = self._current_actor(data if isinstance(data, dict) else {})
+        entry, _ = self._prepare(data, cycle, operational_date, user, actor)
         try:
             db.session.add(entry)
             db.session.commit()
@@ -161,6 +166,68 @@ class StockEntryService:
             raise StockError("Nao foi possivel registrar a entrada.", 409)
         db.session.refresh(entry)
         return entry
+
+    def bulk(self, data):
+        """Registra varias entradas em uma unica transacao.
+
+        Itens sem quantidade preenchida sao ignorados para permitir o
+        lancamento parcial de uma nota com muitos produtos.
+        """
+        if not isinstance(data, dict):
+            raise StockError("Dados das entradas invalidos.")
+        items = data.get("items")
+        if not isinstance(items, list):
+            raise StockError("Informe os itens das entradas.")
+
+        cycle = current_cycle()
+        operational_date = cycle.operational_date if cycle else current_count_date()
+        user, actor = self._current_actor(data)
+
+        pending = []
+        errors = []
+        for index, item in enumerate(items, start=1):
+            if not isinstance(item, dict):
+                errors.append(f"Linha {index}: dados invalidos.")
+                continue
+            raw_quantity = item.get("quantity")
+            if raw_quantity is None or str(raw_quantity).strip() == "":
+                continue
+            merged = {
+                "product_id": item.get("product_id"),
+                "quantity": raw_quantity,
+                "unit": item.get("unit") or data.get("unit"),
+                "note": item.get("note") if item.get("note") is not None else data.get("note"),
+                "occurred_at": item.get("occurred_at") or data.get("occurred_at"),
+            }
+            try:
+                entry, product = self._prepare(
+                    merged, cycle, operational_date, user, actor
+                )
+            except StockError as error:
+                errors.append(f"Linha {index}: {error.message}")
+                continue
+            pending.append((entry, product))
+
+        if errors:
+            first = errors[0]
+            if len(errors) > 1:
+                first = f"{first} (+{len(errors) - 1} erro(s))"
+            raise StockError(first)
+        if not pending:
+            raise StockError("Informe a quantidade de pelo menos um produto.")
+
+        entries = []
+        try:
+            for entry, _ in pending:
+                db.session.add(entry)
+                entries.append(entry)
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            raise StockError("Nao foi possivel registrar as entradas.", 409)
+        for entry in entries:
+            db.session.refresh(entry)
+        return entries
 
     @staticmethod
     def serialize(entry):

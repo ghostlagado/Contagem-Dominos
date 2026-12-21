@@ -5,8 +5,8 @@
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
 	<div>
-		<h4 class="mb-1">Tolerancia de divergencias</h4>
-		<div class="small text-secondary">Parametros usados nos alertas de desperdicio e sobra da contagem diaria.</div>
+		<h4 class="mb-1">Configuracoes</h4>
+		<div class="small text-secondary">Aparencia, virada operacional e gestao de usuarios do aplicativo.</div>
 	</div>
 	<button class="btn btn-primary" type="button" id="save-settings">
 		<span class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
@@ -92,22 +92,6 @@
 
 <div class="card shadow-sm mb-3">
 	<div class="card-header bg-body">
-		<i class="bi bi-graph-up-arrow me-1"></i>Analise de consumo
-	</div>
-	<div class="card-body">
-		<p class="small text-secondary mb-2">
-			O consumo esperado e calculado por produto: <strong>quantidade de pedidos do dia x referencia de consumo por pedido</strong>.
-			A referencia e cadastrada na unidade do produto (KG ou UN) na tela de Produtos.
-		</p>
-		<p class="small text-secondary mb-0">
-			Sem pedidos informados ou sem referencia cadastrada, o consumo esperado fica indisponivel e o produto nao recebe classificacao de desperdicio ou sobra.
-			Nao existe percentual padrao artificial de consumo.
-		</p>
-	</div>
-</div>
-
-<div class="card shadow-sm mb-3">
-	<div class="card-header bg-body">
 		<i class="bi bi-clock-history me-1"></i>Virada operacional
 	</div>
 	<div class="card-body">
@@ -123,21 +107,6 @@
 					contagem da madrugada no dia anterior.
 				</p>
 			</div>
-		</div>
-	</div>
-</div>
-
-<div class="alert alert-secondary small">
-	<i class="bi bi-info-circle me-1"></i>
-	O consumo real e a disponibilidade menos o saldo final (anterior + entradas - saldo final).
-	O desperdicio real e o consumo acima do esperado; a sobra operacional e o consumo abaixo do esperado.
-	Diferencas menores ou iguais ao minimo configurado sao ignoradas. Desperdicio excessivo exibe alerta vermelho; sobra excessiva exibe alerta laranja.
-</div>
-
-<div class="row g-3" id="settings-cards">
-	<div class="col-12">
-		<div class="empty-state">
-			<span class="spinner-border spinner-border-sm me-2"></span>Carregando configuracoes...
 		</div>
 	</div>
 </div>

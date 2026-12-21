@@ -29,7 +29,6 @@
 	const selectedBox = document.getElementById('selected-product');
 	const selectedName = document.getElementById('selected-name');
 	const selectedMeta = document.getElementById('selected-meta');
-	const selectedAlert = document.getElementById('selected-alert');
 	const applyButton = document.getElementById('apply-product');
 	const applyHint = document.getElementById('apply-hint');
 	const closedNote = document.getElementById('calc-closed-note');
@@ -441,7 +440,6 @@
 			meta += ` &middot; Total ${App.fmtQty(product.consolidated)} ${product.unit}`;
 		}
 		selectedMeta.innerHTML = meta;
-		selectedAlert.innerHTML = App.variationBadge(product.variation);
 	}
 
 	function setMode(mode) {

@@ -1,22 +1,28 @@
 (() => {
 	'use strict';
 
+	const DRAFT_KEY = 'dominos-stock-entry-draft';
+
 	const state = {
 		products: [],
 		entries: [],
 		page: 1,
 		pages: 1,
 		perPage: 20,
+		search: '',
 	};
 
-	const form = document.getElementById('entry-form');
-	const productSelect = document.getElementById('entry-product');
-	const quantityInput = document.getElementById('entry-quantity');
-	const unitSelect = document.getElementById('entry-unit');
+	const form = document.getElementById('bulk-entry-form');
+	const productsBody = document.getElementById('bulk-products-body');
+	const emptyFilter = document.getElementById('bulk-empty-filter');
+	const searchInput = document.getElementById('entry-search');
 	const datetimeInput = document.getElementById('entry-datetime');
 	const noteInput = document.getElementById('entry-note');
-	const submitButton = document.getElementById('entry-submit');
-	const hint = document.getElementById('entry-product-hint');
+	const errorBox = document.getElementById('bulk-entry-error');
+	const filledCount = document.getElementById('bulk-filled-count');
+	const clearButton = document.getElementById('bulk-clear');
+	const submitButton = document.getElementById('bulk-submit');
+
 	const tbody = document.getElementById('entries-body');
 	const cards = document.getElementById('entries-cards');
 	const filterProduct = document.getElementById('filter-product');
@@ -28,8 +34,22 @@
 
 	document.addEventListener('DOMContentLoaded', () => {
 		setDefaultDatetime();
-		form.addEventListener('submit', submitEntry);
-		productSelect.addEventListener('change', () => updateUnitOptions());
+		restoreDraft();
+		form.addEventListener('submit', submitEntries);
+		searchInput.addEventListener('input', () => {
+			state.search = searchInput.value.trim().toLowerCase();
+			applySearch();
+		});
+		clearButton.addEventListener('click', clearQuantities);
+		noteInput.addEventListener('input', saveDraft);
+		datetimeInput.addEventListener('change', saveDraft);
+		productsBody.addEventListener('input', (event) => {
+			if (event.target.matches('[data-quantity]')) {
+				event.target.classList.remove('is-invalid');
+				updateFilledCount();
+				saveDraft();
+			}
+		});
 		filterProduct.addEventListener('change', () => { state.page = 1; loadEntries(); });
 		filterDate.addEventListener('change', () => { state.page = 1; loadEntries(); });
 		document.getElementById('filter-clear').addEventListener('click', () => {
@@ -68,6 +88,65 @@
 			`T${pad(now.getHours())}:${pad(now.getMinutes())}`;
 	}
 
+	function draftValues() {
+		const quantities = {};
+		productsBody.querySelectorAll('[data-quantity]').forEach((input) => {
+			const value = input.value.trim();
+			if (value !== '') {
+				quantities[input.dataset.productId] = value;
+			}
+		});
+		return {
+			quantities,
+			note: noteInput.value,
+			occurred_at: datetimeInput.value,
+		};
+	}
+
+	function saveDraft() {
+		try {
+			window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draftValues()));
+		} catch (error) {
+			// armazenamento indisponivel: o formulario continua funcionando em memoria
+		}
+	}
+
+	function restoreDraft() {
+		try {
+			const raw = window.sessionStorage.getItem(DRAFT_KEY);
+			if (!raw) {
+				return;
+			}
+			const draft = JSON.parse(raw);
+			if (draft && typeof draft.note === 'string') {
+				noteInput.value = draft.note;
+			}
+			if (draft && typeof draft.occurred_at === 'string' && draft.occurred_at) {
+				datetimeInput.value = draft.occurred_at;
+			}
+		} catch (error) {
+			// rascunho invalido: ignora
+		}
+	}
+
+	function savedQuantities() {
+		try {
+			const raw = window.sessionStorage.getItem(DRAFT_KEY);
+			const draft = raw ? JSON.parse(raw) : null;
+			return draft && draft.quantities ? draft.quantities : {};
+		} catch (error) {
+			return {};
+		}
+	}
+
+	function clearDraft() {
+		try {
+			window.sessionStorage.removeItem(DRAFT_KEY);
+		} catch (error) {
+			// ignora
+		}
+	}
+
 	async function loadProducts() {
 		const result = await App.api('/products');
 		if (!result.ok) {
@@ -75,50 +154,89 @@
 			return;
 		}
 		state.products = result.data || [];
-		const current = productSelect.value;
+
 		const filterCurrent = filterProduct.value;
-		productSelect.innerHTML = '<option value="">Selecione o produto</option>' +
-			state.products.map((product) =>
-				`<option value="${product.id}">${App.escapeHtml(product.name)} (${product.unit})</option>`
-			).join('');
 		filterProduct.innerHTML = '<option value="">Todos os produtos</option>' +
 			state.products.map((product) =>
 				`<option value="${product.id}">${App.escapeHtml(product.name)}</option>`
 			).join('');
-		if (state.products.some((item) => String(item.id) === current)) {
-			productSelect.value = current;
-		}
 		if (state.products.some((item) => String(item.id) === filterCurrent)) {
 			filterProduct.value = filterCurrent;
 		}
-		updateUnitOptions();
+		renderProducts();
 	}
 
-	function selectedProduct() {
-		return state.products.find((item) => String(item.id) === productSelect.value) || null;
-	}
-
-	function updateUnitOptions() {
-		const product = selectedProduct();
-		if (!product) {
-			unitSelect.innerHTML = '<option value="">--</option>';
-			hint.classList.add('d-none');
+	function renderProducts() {
+		if (state.products.length === 0) {
+			productsBody.innerHTML = `
+				<tr>
+					<td colspan="4">
+						<div class="empty-state">
+							<i class="bi bi-box"></i>Nenhum produto cadastrado.
+							<a class="btn btn-sm btn-primary mt-3" href="/produtos">Cadastrar produtos</a>
+						</div>
+					</td>
+				</tr>
+			`;
+			filledCount.textContent = '';
 			return;
 		}
-		const units = product.unit === 'KG' ? ['KG', 'GR'] : ['UN'];
-		unitSelect.innerHTML = units.map((unit) =>
-			`<option value="${unit}">${unit}</option>`
-		).join('');
-		const previousQuantity = product.od_quantity !== null && product.od_quantity !== undefined
-			? ` &middot; anterior ${App.fmtQty(product.od_quantity)} ${product.unit}`
-			: '';
-		const reference = product.consumption_per_order !== null && product.consumption_per_order !== undefined
-			? ` &middot; referencia ${App.fmtQty(product.consumption_per_order)} ${product.unit}/pedido`
-			: '';
-		hint.innerHTML =
-			`Unidade base <strong>${product.unit}</strong>${previousQuantity}${reference}` +
-			(product.unit === 'KG' ? '. Entradas em GR sao convertidas para KG.' : '.');
-		hint.classList.remove('d-none');
+		const drafts = savedQuantities();
+		productsBody.innerHTML = state.products.map((product) => {
+			const value = drafts[String(product.id)] !== undefined ? drafts[String(product.id)] : '';
+			return `
+				<tr data-row data-name="${App.escapeHtml(product.name.toLowerCase())}">
+					<td class="text-end num text-secondary small">#${product.id}</td>
+					<td class="fw-semibold">${App.escapeHtml(product.name)}</td>
+					<td class="text-center"><span class="badge unit-badge">${product.unit}</span></td>
+					<td class="text-end">
+						<input
+							class="form-control form-control-sm text-end num bulk-qty-input"
+							type="number"
+							min="0.001"
+							step="0.001"
+							inputmode="decimal"
+							placeholder="--"
+							aria-label="Quantidade de ${App.escapeHtml(product.name)} em ${product.unit}"
+							data-product-id="${product.id}"
+							data-quantity
+							value="${App.escapeHtml(value)}"
+						>
+					</td>
+				</tr>
+			`;
+		}).join('');
+		updateFilledCount();
+		applySearch();
+	}
+
+	function applySearch() {
+		const rows = productsBody.querySelectorAll('[data-row]');
+		let visible = 0;
+		rows.forEach((row) => {
+			const matches = !state.search || row.dataset.name.includes(state.search);
+			row.classList.toggle('d-none', !matches);
+			if (matches) {
+				visible += 1;
+			}
+		});
+		emptyFilter.classList.toggle('d-none', rows.length === 0 || visible > 0);
+	}
+
+	function updateFilledCount() {
+		const filled = Array.from(productsBody.querySelectorAll('[data-quantity]'))
+			.filter((input) => input.value.trim() !== '').length;
+		filledCount.textContent = `${filled} produto(s) preenchido(s)`;
+	}
+
+	function clearQuantities() {
+		productsBody.querySelectorAll('[data-quantity]').forEach((input) => {
+			input.value = '';
+			input.classList.remove('is-invalid');
+		});
+		errorBox.classList.add('d-none');
+		updateFilledCount();
+		saveDraft();
 	}
 
 	function filterParams() {
@@ -157,10 +275,9 @@
 	}
 
 	function quantityHtml(entry) {
-		const updated = entry.occurred_at ? '' : '';
 		if (entry.entered_unit === 'GR') {
 			return `<span class="fw-semibold">${App.fmtQty(entry.entered_quantity)} GR</span>` +
-				`<div class="small text-secondary">= ${App.fmtQty(entry.quantity)} KG</div>${updated}`;
+				`<div class="small text-secondary">= ${App.fmtQty(entry.quantity)} KG</div>`;
 		}
 		return `<span class="fw-semibold">${App.fmtQty(entry.entered_quantity)} ${entry.entered_unit}</span>` +
 			(entry.entered_unit !== entry.unit ? `<div class="small text-secondary">= ${App.fmtQty(entry.quantity)} ${entry.unit}</div>` : '');
@@ -212,24 +329,47 @@
 		`).join('');
 	}
 
-	async function submitEntry(event) {
+	async function submitEntries(event) {
 		event.preventDefault();
-		const product = selectedProduct();
-		const quantity = Number(String(quantityInput.value).replace(',', '.'));
-		if (!product) {
-			App.toast('Selecione o produto da entrada.', 'warning');
+		errorBox.classList.add('d-none');
+		const items = [];
+		let invalid = false;
+		productsBody.querySelectorAll('[data-quantity]').forEach((input) => {
+			const raw = input.value.trim();
+			input.classList.remove('is-invalid');
+			if (raw === '') {
+				return;
+			}
+			const quantity = Number(raw.replace(',', '.'));
+			if (!Number.isFinite(quantity) || quantity <= 0) {
+				input.classList.add('is-invalid');
+				invalid = true;
+				return;
+			}
+			const product = state.products.find((item) => String(item.id) === input.dataset.productId);
+			if (!product) {
+				return;
+			}
+			items.push({
+				product_id: product.id,
+				quantity,
+				unit: product.unit,
+			});
+		});
+
+		if (invalid) {
+			errorBox.textContent = 'Existem quantidades invalidas. Informe valores maiores que zero ou deixe a linha em branco.';
+			errorBox.classList.remove('d-none');
 			return;
 		}
-		if (!Number.isFinite(quantity) || quantity <= 0) {
-			quantityInput.classList.add('is-invalid');
+		if (items.length === 0) {
+			errorBox.textContent = 'Informe a quantidade de pelo menos um produto.';
+			errorBox.classList.remove('d-none');
 			return;
 		}
-		quantityInput.classList.remove('is-invalid');
 
 		const body = {
-			product_id: product.id,
-			quantity,
-			unit: unitSelect.value || product.unit,
+			items,
 			note: noteInput.value.trim(),
 		};
 		if (datetimeInput.value) {
@@ -238,23 +378,29 @@
 
 		submitButton.disabled = true;
 		submitButton.querySelector('.spinner-border').classList.remove('d-none');
-		const result = await App.api('/stock/entries', { method: 'POST', body });
+		const result = await App.api('/stock/entries/bulk', { method: 'POST', body });
 		submitButton.disabled = false;
 		submitButton.querySelector('.spinner-border').classList.add('d-none');
 
 		if (!result.ok) {
-			App.toast(result.message || 'Nao foi possivel registrar a entrada.', 'danger');
+			const message = result.message || 'Nao foi possivel registrar as entradas.';
+			errorBox.textContent = message;
+			errorBox.classList.remove('d-none');
+			App.toast(message, 'danger');
 			return;
 		}
 
-		App.toast(
-			`Entrada registrada: ${App.fmtQty(body.quantity)} ${body.unit} de ${product.name}.`,
-			'success'
-		);
-		quantityInput.value = '';
+		const count = result.data.created_count || items.length;
+		App.toast(`${count} entrada(s) registrada(s) com sucesso.`, 'success');
+		clearDraft();
+		productsBody.querySelectorAll('[data-quantity]').forEach((input) => {
+			input.value = '';
+			input.classList.remove('is-invalid');
+		});
 		noteInput.value = '';
 		setDefaultDatetime();
+		updateFilledCount();
 		state.page = 1;
-		loadEntries();
+		await loadEntries();
 	}
 })();

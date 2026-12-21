@@ -51,6 +51,36 @@ def create_entry():
     return jsonify(response), 201
 
 
+@stock_bp.post("/entries/bulk")
+@permission_required("stock.create")
+def create_bulk_entries():
+    try:
+        entries = StockEntryService().bulk(payload())
+    except StockError as error:
+        if error.status == 404:
+            return NotFound(error.message)
+        if error.status == 409:
+            return Conflict(error.message)
+        return BadRequest(error.message)
+
+    serialized = [StockEntryService.serialize(entry) for entry in entries]
+    closing_ids = {entry.closing_id for entry in entries}
+    emit_state(
+        ["count", "calc", "stock", "dashboard"],
+        "stock-entries-created",
+        entry_ids=[entry.id for entry in entries],
+        closing_ids=sorted(cid for cid in closing_ids if cid is not None),
+        count=len(entries),
+    )
+    return jsonify({
+        "ok": True,
+        "msg": f"{len(entries)} entrada(s) registrada(s) com sucesso",
+        "status": "Created",
+        "created_count": len(entries),
+        "entries": serialized,
+    }), 201
+
+
 @stock_bp.get("/entries/<int:entry_id>")
 @permission_required("stock.view")
 def entry_detail(entry_id):

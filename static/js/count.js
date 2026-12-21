@@ -27,10 +27,6 @@
 	const closedAlert = document.getElementById('closed-alert');
 	const reportLink = document.getElementById('report-link');
 	const weeklyNote = document.getElementById('weekly-note');
-	const ordersCard = document.getElementById('orders-card');
-	const ordersInput = document.getElementById('orders-quantity');
-	const ordersSave = document.getElementById('orders-save');
-	const ordersHint = document.getElementById('orders-hint');
 	const toast = App.toast;
 
 	let closeModal = null;
@@ -52,13 +48,6 @@
 			}
 		});
 		document.getElementById('closeModal').addEventListener('show.bs.modal', updateCloseState);
-		ordersSave.addEventListener('click', saveOrders);
-		ordersInput.addEventListener('keydown', (event) => {
-			if (event.key === 'Enter') {
-				event.preventDefault();
-				saveOrders();
-			}
-		});
 		App.live.onScopes(['count', 'calc', 'stock'], scheduleLiveLoad);
 		load();
 	});
@@ -98,7 +87,6 @@
 
 		renderHeader();
 		renderStats();
-		renderOrders();
 		renderProducts(false, preserve ? unsaved : new Map());
 		updateCloseState();
 
@@ -169,9 +157,6 @@
 		noCycleCard.classList.toggle('d-none', Boolean(cycle));
 		countCard.classList.toggle('d-none', !cycle);
 		statsRow.classList.toggle('d-none', !cycle);
-		if (ordersCard) {
-			ordersCard.classList.toggle('d-none', !cycle);
-		}
 		btnOpenCycle.classList.toggle('d-none', Boolean(cycle));
 		btnOpenClose.classList.toggle('d-none', !cycle);
 
@@ -198,7 +183,6 @@
 
 		renderLastClosing();
 		renderWeeklyNote();
-		renderToleranceHint();
 	}
 
 	function renderLastClosing() {
@@ -256,94 +240,23 @@
 		weeklyNote.classList.add('d-flex');
 	}
 
-	function renderOrders() {
-		const data = state.data;
-		if (!data) {
-			return;
-		}
-		if (document.activeElement !== ordersInput) {
-			ordersInput.value = App.inputValue(data.orders_quantity);
-		}
-		ordersInput.disabled = !state.cycle;
-		ordersSave.disabled = !state.cycle;
-		if (data.orders_quantity !== null && data.orders_quantity !== undefined) {
-			ordersHint.innerHTML =
-				`<i class="bi bi-check-circle me-1"></i>${data.orders_quantity} pedido(s) informados: consumo esperado = pedidos x referencia de consumo por pedido de cada produto.`;
-		} else {
-			ordersHint.innerHTML =
-				'<i class="bi bi-info-circle me-1"></i>Sem pedidos informados: o consumo esperado fica indisponivel e nao ha classificacao de desperdicio ou sobra.';
-		}
-	}
-
-	async function saveOrders() {
-		if (!state.cycle) {
-			return;
-		}
-		const raw = ordersInput.value.trim();
-		let orders = null;
-		if (raw !== '') {
-			orders = Number(raw);
-			if (!Number.isFinite(orders) || orders < 0 || !Number.isInteger(orders)) {
-				toast('Informe a quantidade de pedidos como numero inteiro nao negativo.', 'warning');
-				ordersInput.classList.add('is-invalid');
-				return;
-			}
-		}
-		ordersInput.classList.remove('is-invalid');
-		ordersSave.disabled = true;
-		ordersSave.querySelector('.spinner-border').classList.remove('d-none');
-		const result = await App.api('/count/orders', {
-			method: 'POST',
-			body: { orders },
-		});
-		ordersSave.querySelector('.spinner-border').classList.add('d-none');
-		ordersSave.disabled = false;
-		if (!result.ok) {
-			toast(result.message || 'Nao foi possivel registrar os pedidos.', result.status === 409 ? 'warning' : 'danger');
-			return;
-		}
-		await load({ silent: true, preserve: true });
-		toast('Quantidade de pedidos registrada.', 'success');
-	}
-
 	function availabilityHtml(product) {
 		const entries = Number(product.entries_quantity || 0);
 		const base = App.fmtQty(product.od_quantity);
 		if (entries > 0) {
-			return `<span>${base}</span><div class="small text-primary">+ ${App.fmtQty(entries)} entrada(s) = disponivel ${App.fmtQty(product.available_quantity)}</div>`;
+			return `<span>${base}</span><div class="small text-primary">+ ${App.fmtQty(entries)} entrada(s)</div>`;
 		}
 		return base;
-	}
-
-	function renderToleranceHint() {
-		const tolerance = state.data && state.data.tolerance;
-		if (!tolerance) {
-			return;
-		}
-		const parts = ['KG', 'UN'].map((unit) => {
-			const limits = tolerance[unit];
-			if (!limits) {
-				return '';
-			}
-			return `${unit}: desperdicio &gt; ${App.fmtPct(limits.waste_pct)} do esperado &middot; sobra &gt; ${App.fmtPct(limits.surplus_pct)} do esperado &middot; min. ${App.fmtQty(limits.min_diff)}`;
-		});
-		document.getElementById('tolerance-hint').innerHTML =
-			`<i class="bi bi-sliders me-1"></i>Alerta sobre o consumo esperado \u2014 ${parts.join(' | ')} ` +
-			`<a href="/configuracoes" class="link-secondary">ajustar</a>`;
 	}
 
 	function renderStats() {
 		const items = products();
 		const counted = items.filter((item) => item.quantity !== null).length;
 		const pending = items.length - counted;
-		const alerts = items.filter((item) =>
-			['waste', 'surplus'].includes(item.variation.status)
-		).length;
 
 		document.getElementById('stat-total').textContent = items.length;
 		document.getElementById('stat-counted').textContent = counted;
 		document.getElementById('stat-pending').textContent = pending;
-		document.getElementById('stat-alerts').textContent = alerts;
 
 		const progressChip = document.getElementById('progress-chip');
 		if (!state.cycle) {
@@ -390,7 +303,7 @@
 			const empty = products().length === 0
 				? `<i class="bi bi-inbox"></i>Nenhum produto ${state.cycle.type === 'weekly' ? 'elegivel' : 'diario'} neste ciclo. <a href="/produtos">Cadastre produtos</a>.`
 				: '<i class="bi bi-search"></i>Nenhum produto encontrado para esta busca.';
-			tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state">${empty}</div></td></tr>`;
+			tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">${empty}</div></td></tr>`;
 			cards.innerHTML = `<div class="empty-state">${empty}</div>`;
 			return;
 		}
@@ -438,11 +351,8 @@
 	}
 
 	function rowHtml(product, unsaved) {
-		const variation = product.variation;
-		const rowClass = App.rowClass(variation.status);
-
 		return `
-			<tr data-id="${product.id}" class="${rowClass}">
+			<tr data-id="${product.id}">
 				<td class="product-cell" data-label="Produto">
 					<div class="d-flex align-items-center gap-2 flex-wrap">
 						<span class="fw-semibold">${App.escapeHtml(product.name)}</span>
@@ -453,7 +363,7 @@
 					<span class="badge unit-badge">${product.unit}</span>
 				</td>
 				<td class="text-end num text-secondary availability-cell" data-label="Anterior">${availabilityHtml(product)}</td>
-				<td data-label="KG/UN">
+				<td data-label="Atual contado">
 					<div class="input-group input-group-sm qty-group">
 						${fieldInput(product, 'quantity', '', unsaved)}
 						<span class="input-group-text">${product.unit}</span>
@@ -465,19 +375,15 @@
 						<span class="input-group-text">g</span>
 					</div>
 				</td>
-				<td class="text-end consolidated-cell" data-label="Consolidado">${consolidatedHtml(product)}</td>
-				<td class="text-end alert-cell" data-label="Alerta">${App.variationBadge(variation)}</td>
+				<td class="text-end consolidated-cell" data-label="Total contado">${consolidatedHtml(product)}</td>
 			</tr>
 		`;
 	}
 
-	/* Card mobile com os mesmos campos e alertas da tabela, sem rolagem lateral. */
+	/* Card mobile com os mesmos campos da tabela, sem rolagem lateral. */
 	function cardHtml(product, unsaved) {
-		const variation = product.variation;
-		const rowClass = App.rowClass(variation.status);
-
 		return `
-			<div class="product-card ${rowClass}" data-id="${product.id}">
+			<div class="product-card" data-id="${product.id}">
 				<div class="product-card__head">
 					<div class="product-card__name">
 						${App.escapeHtml(product.name)}
@@ -507,72 +413,16 @@
 				</div>
 				<div class="product-card__foot">
 					<div class="consolidated-cell">${consolidatedHtml(product)}</div>
-					<div class="alert-cell">${App.variationBadge(variation)}</div>
 				</div>
 			</div>
 		`;
 	}
 
-	function analysisLines(product) {
-		const unit = product.unit;
-		const lines = [];
-		const hasValue = (value) => value !== null && value !== undefined;
-		const status = product.variation.status;
-
-		if (status === 'pending') {
-			lines.push('<div class="diff-aux text-secondary">Informe a quantidade para calcular o consumo</div>');
-			return lines;
-		}
-		if (status === 'first') {
-			lines.push('<div class="diff-aux text-secondary">1a contagem: sem base para comparar</div>');
-			return lines;
-		}
-
-		if (hasValue(product.expected_consumption)) {
-			lines.push(
-				`<div class="diff-aux text-secondary">Esperado ${App.fmtQty(product.expected_consumption)} &middot; ` +
-				`Real ${App.fmtQty(product.real_consumption)} ${unit}</div>`
-			);
-			const diff = product.variation_quantity;
-			if (hasValue(diff)) {
-				const pct = App.fmtPct(Math.abs(product.variation_pct));
-				if (diff > 0) {
-					const cls = status === 'waste' ? 'text-danger fw-semibold' : 'text-warning';
-					lines.push(
-						`<div class="diff-aux ${cls}">Desperdicio real +${App.fmtQty(diff)} ${unit} &middot; ${pct}</div>`
-					);
-				} else if (diff < 0) {
-					const cls = status === 'surplus' ? 'text-warning fw-semibold' : 'text-success';
-					lines.push(
-						`<div class="diff-aux ${cls}">Sobra operacional ${App.fmtQty(Math.abs(diff))} ${unit} &middot; ${pct}</div>`
-					);
-				} else {
-					lines.push('<div class="diff-aux text-success">Variacao 0: consumo igual ao esperado</div>');
-				}
-			}
-			if (hasValue(product.expected_final_balance)) {
-				lines.push(
-					`<div class="diff-aux text-secondary">Saldo esperado ${App.fmtQty(product.expected_final_balance)} ${unit}</div>`
-				);
-			}
-		} else if (status === 'no_orders') {
-			lines.push(
-				`<div class="diff-aux text-secondary">Real ${App.fmtQty(product.real_consumption)} ${unit} &middot; sem pedidos para calcular o esperado</div>`
-			);
-		} else if (status === 'missing_reference') {
-			lines.push(
-				`<div class="diff-aux text-secondary">Real ${App.fmtQty(product.real_consumption)} ${unit} &middot; produto sem referencia por pedido</div>`
-			);
-		}
-		return lines;
-	}
-
 	function consolidatedHtml(product) {
 		if (product.consolidated === null || product.consolidated === undefined) {
-			return `<span class="text-secondary">\u2014</span>${analysisLines(product).join('')}`;
+			return '<span class="text-secondary">\u2014</span>';
 		}
-		const lines = analysisLines(product).join('');
-		return `<span class="total">Saldo final ${App.fmtQty(product.consolidated)} ${product.unit}</span>${lines}`;
+		return `<span class="total">${App.fmtQty(product.consolidated)} ${product.unit}</span>`;
 	}
 
 	function bindInputs() {
@@ -727,17 +577,9 @@
 		document
 			.querySelectorAll(`#products-body tr[data-id="${product.id}"], #products-cards .product-card[data-id="${product.id}"]`)
 			.forEach((node) => {
-				const rowClass = App.rowClass(product.variation.status);
-				node.classList.toggle('row-waste', rowClass === 'row-waste');
-				node.classList.toggle('row-surplus', rowClass === 'row-surplus');
-
 				const consolidated = node.querySelector('.consolidated-cell');
 				if (consolidated) {
 					consolidated.innerHTML = consolidatedHtml(product);
-				}
-				const alert = node.querySelector('.alert-cell');
-				if (alert) {
-					alert.innerHTML = App.variationBadge(product.variation);
 				}
 				const availability = node.querySelector('.availability-cell');
 				if (availability) {

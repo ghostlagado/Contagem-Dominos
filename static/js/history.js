@@ -64,7 +64,6 @@
 	}
 
 	function cardHtml(closing) {
-		const hasAlerts = closing.waste_count > 0 || closing.surplus_count > 0;
 		const typeBadge = closing.type === 'weekly'
 			? '<span class="badge badge-soft-primary"><i class="bi bi-calendar-check me-1"></i>Semanal</span>'
 			: '<span class="badge badge-soft-secondary"><i class="bi bi-calendar-day me-1"></i>Diaria</span>';
@@ -85,9 +84,6 @@
 						</div>
 						<div class="d-flex flex-wrap gap-2 mt-3">
 							<span class="badge badge-soft-secondary">${closing.products_count} produto(s)</span>
-							${closing.waste_count > 0 ? `<span class="badge badge-soft-danger"><i class="bi bi-exclamation-octagon-fill me-1"></i>${closing.waste_count} desperdicio(s)</span>` : ''}
-							${closing.surplus_count > 0 ? `<span class="badge badge-soft-warning"><i class="bi bi-arrow-up-circle-fill me-1"></i>${closing.surplus_count} sobra(s)</span>` : ''}
-							${hasAlerts ? '' : '<span class="badge badge-soft-success"><i class="bi bi-check-circle-fill me-1"></i>Sem alertas</span>'}
 						</div>
 						<div class="small text-secondary mt-3">
 							<i class="bi bi-play-circle me-1"></i>Aberto em ${App.formatDateTime(closing.started_at)}
@@ -114,7 +110,7 @@
 		document.getElementById('detail-title').textContent = 'Carregando...';
 		document.getElementById('detail-subtitle').textContent = '';
 		document.getElementById('detail-badges').innerHTML = '';
-		detailItems.innerHTML = '<tr><td colspan="7" class="text-center py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr>';
+		detailItems.innerHTML = '<tr><td colspan="6" class="text-center py-3"><span class="spinner-border spinner-border-sm me-2"></span>Carregando...</td></tr>';
 		if (correctionsList) {
 			correctionsList.innerHTML = '';
 		}
@@ -142,8 +138,6 @@
 
 		document.getElementById('detail-badges').innerHTML = `
 			<span class="badge badge-soft-success"><i class="bi bi-lock-fill me-1"></i>Fechado</span>
-			${closing.waste_count > 0 ? `<span class="badge badge-soft-danger"><i class="bi bi-exclamation-octagon-fill me-1"></i>${closing.waste_count} desperdicio(s)</span>` : ''}
-			${closing.surplus_count > 0 ? `<span class="badge badge-soft-warning"><i class="bi bi-arrow-up-circle-fill me-1"></i>${closing.surplus_count} sobra(s)</span>` : ''}
 		`;
 
 		const reportLink = document.getElementById('detail-report-link');
@@ -159,84 +153,29 @@
 	}
 
 	function itemHtml(item) {
-		const has = (value) => value !== null && value !== undefined;
 		const unit = item.unit;
-		const status = (item.variation && item.variation.status) || item.classification || 'legacy';
-		const lines = [];
-
-		if (!item.analysis_available) {
-			lines.push('<div class="diff-aux text-secondary">Fechamento legado sem base de consumo</div>');
-			if (has(item.difference)) {
-				const sign = item.difference > 0 ? '+' : item.difference < 0 ? '\u2212' : '';
-				lines.push(
-					`<div class="diff-aux text-secondary">Variacao de estoque ${sign}${App.fmtQty(Math.abs(item.difference))} ${unit}</div>`
-				);
-			}
-		} else if (status === 'first') {
-			lines.push('<div class="diff-aux text-secondary">1a contagem: sem base para comparar</div>');
-		} else if (status === 'pending') {
-			lines.push('<div class="diff-aux text-secondary">Pendente</div>');
-		} else {
-			if (item.entries_quantity) {
-				lines.push(`<div class="diff-aux text-primary">Entradas +${App.fmtQty(item.entries_quantity)} ${unit}</div>`);
-			}
-			if (has(item.available_quantity)) {
-				lines.push(`<div class="diff-aux text-secondary">Disponivel ${App.fmtQty(item.available_quantity)} ${unit}</div>`);
-			}
-			if (has(item.expected_consumption)) {
-				lines.push(
-					`<div class="diff-aux text-secondary">Esperado ${App.fmtQty(item.expected_consumption)} &middot; ` +
-					`Real ${App.fmtQty(item.real_consumption)} ${unit}</div>`
-				);
-				const diff = item.variation_quantity;
-				if (has(diff)) {
-					const pct = App.fmtPct(Math.abs(item.variation_pct));
-					if (diff > 0) {
-						const cls = status === 'waste' ? 'text-danger fw-semibold' : 'text-warning';
-						lines.push(
-							`<div class="diff-aux ${cls}">Desperdicio real +${App.fmtQty(diff)} ${unit} &middot; ${pct}</div>`
-						);
-					} else if (diff < 0) {
-						const cls = status === 'surplus' ? 'text-warning fw-semibold' : 'text-success';
-						lines.push(
-							`<div class="diff-aux ${cls}">Sobra operacional ${App.fmtQty(Math.abs(diff))} ${unit} &middot; ${pct}</div>`
-						);
-					} else {
-						lines.push('<div class="diff-aux text-success">Variacao 0: consumo igual ao esperado</div>');
-					}
-				}
-				if (has(item.expected_final_balance)) {
-					lines.push(
-						`<div class="diff-aux text-secondary">Saldo esperado ${App.fmtQty(item.expected_final_balance)} ${unit}</div>`
-					);
-				}
-			} else if (status === 'no_orders') {
-				lines.push(
-					`<div class="diff-aux text-secondary">Real ${App.fmtQty(item.real_consumption)} ${unit} &middot; sem pedidos para calcular o esperado</div>`
-				);
-			} else if (status === 'missing_reference') {
-				lines.push(
-					`<div class="diff-aux text-secondary">Real ${App.fmtQty(item.real_consumption)} ${unit} &middot; produto sem referencia por pedido</div>`
-				);
-			}
-		}
-
 		const grams = item.grams === null || item.grams === undefined
 			? '<span class="text-secondary">\u2014</span>'
 			: App.fmtQty(item.grams);
+		const lines = [];
+		if (item.entries_quantity) {
+			lines.push(`<div class="diff-aux text-secondary">Entradas +${App.fmtQty(item.entries_quantity)} ${unit}</div>`);
+		}
+		const total = item.consolidated === null || item.consolidated === undefined
+			? App.fmtQty(item.quantity)
+			: App.fmtQty(item.consolidated);
 
 		return `
-			<tr class="${App.rowClass(status)}">
+			<tr>
 				<td class="fw-semibold">${App.escapeHtml(item.product_name)}</td>
-				<td class="text-center"><span class="badge unit-badge">${item.unit}</span></td>
+				<td class="text-center"><span class="badge unit-badge">${unit}</span></td>
 				<td class="text-end num text-secondary">${App.fmtQty(item.od_quantity)}</td>
-				<td class="text-end num">${App.fmtQty(item.quantity)}</td>
+				<td class="text-end num fw-semibold">${App.fmtQty(item.quantity)}</td>
 				<td class="text-end num">${grams}</td>
 				<td class="text-end consolidated-cell">
-					<span class="total">Saldo final ${App.fmtQty(item.consolidated)} ${item.unit}</span>
+					<span class="total">${total} ${unit}</span>
 					${lines.join('')}
 				</td>
-				<td class="text-end">${App.variationBadge(item.variation || { status })}</td>
 			</tr>
 		`;
 	}

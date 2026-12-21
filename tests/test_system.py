@@ -1,5 +1,7 @@
+import io
 import os
 import sqlite3
+import zipfile
 import tempfile
 import unittest
 from datetime import datetime, time
@@ -770,6 +772,215 @@ class SystemTestCase(unittest.TestCase):
         removed = self.client.delete(f"/products?id={removable_id}")
         self.assertEqual(removed.status_code, 200)
 
+    # ---------- importacao de planilha e entradas em lote ----------
+
+    def import_file(self, filename, content, mimetype="text/csv"):
+        return self.client.post(
+            "/products/import",
+            data={"file": (io.BytesIO(content), filename, mimetype)},
+            content_type="multipart/form-data",
+        )
+
+    def test_product_import_csv_template_and_automatic_ids(self):
+        template = self.client.get("/products/import/template")
+        self.assertEqual(template.status_code, 200)
+        self.assertIn("text/csv", template.headers["Content-Type"])
+        template_text = template.get_data(as_text=True)
+        self.assertIn("Nome;Unidade;Frequencia;Categoria", template_text)
+
+        csv_content = (
+            "ID;Nome;Unidade;Frequencia;Categoria\n"
+            "999;Catupiry;KG;diaria;Queijos\n"
+            ";Guardanapo;UN;;\n"
+        ).encode("utf-8")
+        response = self.import_file("produtos.csv", csv_content)
+        self.assertEqual(response.status_code, 201, response.get_json())
+        data = response.get_json()
+        self.assertEqual(data["created_count"], 2)
+
+        with self.app.app_context():
+            catupiry = Product.query.filter_by(name="Catupiry").one()
+            guardanapo = Product.query.filter_by(name="Guardanapo").one()
+            self.assertNotEqual(catupiry.id, 999)
+            self.assertGreater(catupiry.id, 0)
+            self.assertEqual(catupiry.unit, "KG")
+            self.assertEqual(catupiry.repeat, "daily")
+            self.assertEqual(catupiry.category, "Queijos")
+            self.assertEqual(guardanapo.unit, "UN")
+            self.assertEqual(guardanapo.repeat, "daily")
+            self.assertIsNone(guardanapo.category)
+
+        invalid = (
+            "Nome,Unidade,Frequencia\n"
+            "Novo Valido,KG,daily\n"
+            "Mussarela,UN,weekly\n"
+        ).encode("utf-8")
+        rejected = self.import_file("invalidos.csv", invalid)
+        self.assertEqual(rejected.status_code, 400)
+        body = rejected.get_json()
+        self.assertFalse(body["ok"])
+        self.assertTrue(any("Mussarela" in item for item in body["errors"]))
+        with self.app.app_context():
+            self.assertIsNone(Product.query.filter_by(name="Novo Valido").first())
+
+        bad_unit = b"Nome;Unidade\nTeste;LT\n"
+        self.assertEqual(self.import_file("unidade.csv", bad_unit).status_code, 400)
+        self.assertEqual(self.import_file("produtos.pdf", b"%PDF").status_code, 400)
+        self.assertEqual(self.import_file("vazio.csv", b"").status_code, 400)
+
+    def test_product_import_xlsx_creates_products(self):
+        worksheet = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<sheetData>'
+            '<row r="1">'
+            '<c r="A1" t="inlineStr"><is><t>Nome</t></is></c>'
+            '<c r="B1" t="inlineStr"><is><t>Unidade</t></is></c>'
+            '<c r="C1" t="inlineStr"><is><t>Frequencia</t></is></c>'
+            '</row>'
+            '<row r="2">'
+            '<c r="A2" t="inlineStr"><is><t>Bacon</t></is></c>'
+            '<c r="B2" t="inlineStr"><is><t>KG</t></is></c>'
+            '<c r="C2" t="inlineStr"><is><t>weekly</t></is></c>'
+            '</row>'
+            '<row r="3">'
+            '<c r="A3" t="inlineStr"><is><t>Refrigerante</t></is></c>'
+            '<c r="B3" t="inlineStr"><is><t>UN</t></is></c>'
+            '</row>'
+            '</sheetData></worksheet>'
+        )
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("xl/worksheets/sheet1.xml", worksheet)
+
+        response = self.import_file(
+            "produtos.xlsx",
+            buffer.getvalue(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        self.assertEqual(response.status_code, 201, response.get_json())
+        self.assertEqual(response.get_json()["created_count"], 2)
+        with self.app.app_context():
+            bacon = Product.query.filter_by(name="Bacon").one()
+            soda = Product.query.filter_by(name="Refrigerante").one()
+            self.assertEqual(bacon.unit, "KG")
+            self.assertEqual(bacon.repeat, "weekly")
+            self.assertEqual(soda.unit, "UN")
+            self.assertEqual(soda.repeat, "daily")
+
+    def test_bulk_stock_entries_partial_and_atomic_validation(self):
+        self.ensure_cycle()
+        mussarela = self.product_id("Mussarela")
+        caixa = self.product_id("Caixa")
+        presunto = self.product_id("Presunto")
+
+        response = self.client.post(
+            "/stock/entries/bulk",
+            json={
+                "note": "NF 1234",
+                "items": [
+                    {"product_id": mussarela, "quantity": 135},
+                    {"product_id": presunto, "quantity": ""},
+                    {"product_id": caixa, "quantity": 24},
+                ],
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.get_json())
+        data = response.get_json()
+        self.assertEqual(data["created_count"], 2)
+        self.assertEqual(len(data["entries"]), 2)
+        with self.app.app_context():
+            from models.stock import StockEntry
+            self.assertEqual(StockEntry.query.count(), 2)
+            entry = StockEntry.query.filter_by(product_id=mussarela).one()
+            self.assertAlmostEqual(entry.quantity, 135.0, places=3)
+            self.assertEqual(entry.unit, "KG")
+            self.assertEqual(entry.entered_unit, "KG")
+            self.assertEqual(entry.note, "NF 1234")
+
+        # Nenhuma linha preenchida.
+        empty = self.client.post(
+            "/stock/entries/bulk",
+            json={"items": [{"product_id": mussarela, "quantity": ""}]},
+        )
+        self.assertEqual(empty.status_code, 402)
+
+        # Lote com erro nao grava parcialmente.
+        invalid = self.client.post(
+            "/stock/entries/bulk",
+            json={
+                "items": [
+                    {"product_id": caixa, "quantity": 10},
+                    {"product_id": presunto, "quantity": 0},
+                ],
+            },
+        )
+        self.assertEqual(invalid.status_code, 402)
+        self.assertIn("Linha 2", invalid.get_json()["msg"])
+        with self.app.app_context():
+            from models.stock import StockEntry
+            self.assertEqual(StockEntry.query.count(), 2)
+
+        # Unidade incompativel tambem nao grava parcialmente.
+        incompatible = self.client.post(
+            "/stock/entries/bulk",
+            json={
+                "items": [
+                    {"product_id": caixa, "quantity": 10},
+                    {"product_id": mussarela, "quantity": 5, "unit": "UN"},
+                ],
+            },
+        )
+        self.assertEqual(incompatible.status_code, 402)
+        with self.app.app_context():
+            from models.stock import StockEntry
+            self.assertEqual(StockEntry.query.count(), 2)
+
+    def test_pages_remove_waste_surplus_ui_and_expose_spreadsheet_flows(self):
+        products = self.client.get("/produtos").get_data(as_text=True)
+        self.assertIn('id="import-products"', products)
+        self.assertIn('id="importModal"', products)
+        self.assertIn("/products/import/template", products)
+        self.assertIn("Importar planilha", products)
+        self.assertNotIn("Consumo por pedido", products)
+
+        stock = self.client.get("/entradas").get_data(as_text=True)
+        self.assertIn('id="bulk-entry-form"', stock)
+        self.assertIn('id="bulk-products-body"', stock)
+        self.assertIn("Lancamento de entradas", stock)
+        self.assertNotIn("analise de consumo", stock)
+
+        home = self.client.get("/").get_data(as_text=True)
+        self.assertNotIn("Alertas", home)
+        self.assertNotIn("Desperdicio", home)
+        self.assertNotIn("Sobra", home)
+        settings = self.client.get("/configuracoes").get_data(as_text=True)
+        self.assertNotIn("Tolerancia", settings)
+
+        scripts = [
+            "/static/js/count.js",
+            "/static/js/history.js",
+            "/static/js/reports.js",
+            "/static/js/dashboard.js",
+            "/static/js/settings.js",
+        ]
+        for path in scripts:
+            body = self.client.get(path).get_data(as_text=True)
+            for word in ("Desperdicio", "desperdicio", "Sobra", "sobra", "waste", "surplus"):
+                self.assertNotIn(word, body, f"{path} contem {word}")
+
+        count_js = self.client.get("/static/js/count.js").get_data(as_text=True)
+        self.assertIn('id="count-hint"', home)
+        self.assertIn("Anterior", count_js + home)
+        self.assertIn("Atual contado", count_js + home)
+
+        products_js = self.client.get("/static/js/products.js").get_data(as_text=True)
+        self.assertIn("FormData", products_js)
+        self.assertIn("/products/import", products_js)
+        stock_js = self.client.get("/static/js/stock.js").get_data(as_text=True)
+        self.assertIn("/stock/entries/bulk", stock_js)
+        self.assertIn("data-product-id", stock_js)
+
     # ---------- paginas / PWA ----------
 
     def test_pages_render(self):
@@ -815,7 +1026,7 @@ class SystemTestCase(unittest.TestCase):
 
         service_worker = self.client.get("/sw.js").get_data(as_text=True)
         self.assertIn("CACHE_NAME", service_worker)
-        self.assertIn("dominos-static-v5", service_worker)
+        self.assertIn("dominos-static-v7", service_worker)
         self.assertIn("request.mode === 'navigate'", service_worker)
         self.assertNotIn("'/count'", service_worker)
         self.assertEqual(
