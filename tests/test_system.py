@@ -957,17 +957,31 @@ class SystemTestCase(unittest.TestCase):
         settings = self.client.get("/configuracoes").get_data(as_text=True)
         self.assertNotIn("Tolerancia", settings)
 
+        history = self.client.get("/historico").get_data(as_text=True)
+        self.assertNotIn("Desperdicio", history)
+        self.assertNotIn("Sobra", history)
+        self.assertNotIn("acima do esperado", history)
+        self.assertNotIn("abaixo do esperado", history)
+
         scripts = [
             "/static/js/count.js",
             "/static/js/history.js",
             "/static/js/reports.js",
             "/static/js/dashboard.js",
             "/static/js/settings.js",
+            "/static/js/common.js",
         ]
         for path in scripts:
             body = self.client.get(path).get_data(as_text=True)
-            for word in ("Desperdicio", "desperdicio", "Sobra", "sobra", "waste", "surplus"):
+            for word in (
+                "Desperdicio", "desperdicio", "Sobra", "sobra", "waste", "surplus",
+                "above_expected", "below_expected", "acima do esperado", "abaixo do esperado",
+            ):
                 self.assertNotIn(word, body, f"{path} contem {word}")
+
+        css = self.client.get("/static/css/app.css").get_data(as_text=True)
+        for token in ("row-waste", "row-surplus", "metric-waste", "metric-surplus", "bar-waste", "bar-surplus"):
+            self.assertNotIn(token, css, f"CSS contem {token}")
 
         count_js = self.client.get("/static/js/count.js").get_data(as_text=True)
         self.assertIn('id="count-hint"', home)
@@ -1026,7 +1040,7 @@ class SystemTestCase(unittest.TestCase):
 
         service_worker = self.client.get("/sw.js").get_data(as_text=True)
         self.assertIn("CACHE_NAME", service_worker)
-        self.assertIn("dominos-static-v7", service_worker)
+        self.assertIn("dominos-static-v8", service_worker)
         self.assertIn("request.mode === 'navigate'", service_worker)
         self.assertNotIn("'/count'", service_worker)
         self.assertEqual(

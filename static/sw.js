@@ -1,5 +1,5 @@
 /* Service worker: cache apenas de assets estaticos. Dados de contagem nunca sao servidos do cache. */
-const CACHE_NAME = 'dominos-static-v7';
+const CACHE_NAME = 'dominos-static-v8';
 const OFFLINE_URL = '/offline';
 const PRECACHE = [
 	'/offline',

@@ -11,8 +11,6 @@
 	--dominos-red-dark: #b7122b;
 	--dominos-red-deep: #8f0d22;
 	--dominos-amber: #f5a623;
-	--accent-waste: var(--dominos-red);
-	--accent-surplus: var(--dominos-amber);
 }
 
 /* Tema azul: base clara, azul predominante e vermelho como destaque. */
@@ -495,24 +493,6 @@ html[data-theme="gradient"] .btn-primary:focus-visible {
 	white-space: nowrap;
 }
 
-tr.row-waste {
-	box-shadow: inset 4px 0 0 0 var(--accent-waste);
-	background-color: rgba(227, 24, 55, 0.09);
-}
-
-tr.row-surplus {
-	box-shadow: inset 4px 0 0 0 var(--accent-surplus);
-	background-color: rgba(245, 166, 35, 0.09);
-}
-
-tr.row-waste:hover {
-	background-color: rgba(227, 24, 55, 0.15);
-}
-
-tr.row-surplus:hover {
-	background-color: rgba(245, 166, 35, 0.15);
-}
-
 .badge-soft-danger {
 	color: #ff8f9a;
 	background-color: rgba(227, 24, 55, 0.16);
@@ -742,16 +722,6 @@ html[data-theme="gradient"] .stat-card {
 	background-color: var(--bs-secondary-bg);
 	padding: 0.9rem;
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
-}
-
-.product-card.row-waste {
-	border-color: rgba(227, 24, 55, 0.55);
-	box-shadow: inset 4px 0 0 0 var(--accent-waste);
-}
-
-.product-card.row-surplus {
-	border-color: rgba(245, 166, 35, 0.55);
-	box-shadow: inset 4px 0 0 0 var(--accent-surplus);
 }
 
 .product-card__head {
@@ -1157,26 +1127,10 @@ html[data-theme="christmas"] .theme-particles {
 	border-left-color: var(--brand-primary);
 }
 
-.dashboard-metric.metric-surplus {
-	border-left-color: var(--accent-surplus);
-}
-
-.dashboard-metric.metric-waste {
-	border-left-color: var(--accent-waste);
-}
-
 .dashboard-metric .metric-icon {
 	color: var(--brand-primary);
 	font-size: 1.1rem;
 	opacity: 0.8;
-}
-
-.dashboard-metric.metric-surplus .metric-icon {
-	color: var(--accent-surplus);
-}
-
-.dashboard-metric.metric-waste .metric-icon {
-	color: var(--accent-waste);
 }
 
 .metric-value {
@@ -1283,24 +1237,6 @@ html[data-theme="christmas"] .theme-particles {
 	border-radius: 999px;
 }
 
-.hbar-fill.bar-waste {
-	background: var(--accent-waste);
-}
-
-.hbar-fill.bar-surplus {
-	background: var(--accent-surplus);
-}
-
-.hbar-surplus {
-	height: 100%;
-	background: var(--accent-surplus);
-}
-
-.hbar-waste {
-	height: 100%;
-	background: var(--accent-waste);
-}
-
 /* Ajustes do dock para 8 itens em telas estreitas. */
 @media (max-width: 575.98px) {
 	.mobile-dock {
@@ -1383,8 +1319,6 @@ html[data-mode="dark"] {
 	--dock-active: #8ad6f7;
 	--dock-active-bg: rgba(0, 100, 145, 0.34);
 	--dock-active-fg: #b7e7fb;
-	--accent-waste: #ff6b81;
-	--accent-surplus: #f5a623;
 }
 
 html[data-theme="blue"][data-mode="dark"] {
@@ -1537,8 +1471,6 @@ html[data-theme="christmas"][data-mode="dark"] {
 	--bs-tertiary-bg: #192b22;
 	--bs-border-color: #294335;
 	--bs-secondary-color: rgba(230, 240, 234, 0.7);
-	--accent-waste: #ff6b81;
-	--accent-surplus: #f5a623;
 }
 
 html[data-theme="christmas"][data-mode="dark"] .app-navbar::after {

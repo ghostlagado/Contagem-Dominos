@@ -553,7 +553,7 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertIn(".app-navbar::after", css)
 
         sw = self.client.get("/sw.js").get_data(as_text=True)
-        self.assertIn("dominos-static-v7", sw)
+        self.assertIn("dominos-static-v8", sw)
         self.assertIn("/static/js/stock.js", sw)
         self.assertIn("/static/js/dashboard.js", sw)
 

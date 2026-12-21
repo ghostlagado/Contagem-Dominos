@@ -16,69 +16,6 @@ window.App = (() => {
 			christmas: { label: "Natal Domino's", color: '#0f6b3f' },
 			dark: { label: "Domino's Dark", color: '#0f1419' },
 		};
-	const STATUS = {
-		waste: {
-			label: 'Contado',
-			icon: 'bi-check2-circle',
-			badge: 'badge-soft-secondary',
-			row: '',
-		},
-		above_expected: {
-			label: 'Contado',
-			icon: 'bi-check2-circle',
-			badge: 'badge-soft-secondary',
-			row: '',
-		},
-		surplus: {
-			label: 'Contado',
-			icon: 'bi-check2-circle',
-			badge: 'badge-soft-secondary',
-			row: '',
-		},
-		below_expected: {
-			label: 'Contado',
-			icon: 'bi-check2-circle',
-			badge: 'badge-soft-secondary',
-			row: '',
-		},
-		normal: {
-			label: 'Contado',
-			icon: 'bi-check2-circle',
-			badge: 'badge-soft-secondary',
-			row: '',
-		},
-		no_orders: {
-			label: 'Sem pedidos',
-			icon: 'bi-bag-x',
-			badge: 'badge-soft-secondary',
-			row: '',
-		},
-		missing_reference: {
-			label: 'Sem referencia',
-			icon: 'bi-slash-circle',
-			badge: 'badge-soft-secondary',
-			row: '',
-		},
-		first: {
-			label: '1a contagem',
-			icon: 'bi-flag',
-			badge: 'badge-soft-secondary',
-			row: '',
-		},
-		pending: {
-			label: 'Pendente',
-			icon: 'bi-hourglass-split',
-			badge: 'badge-soft-secondary',
-			row: '',
-		},
-		legacy: {
-			label: 'Historico legado',
-			icon: 'bi-archive',
-			badge: 'badge-soft-secondary',
-			row: '',
-		},
-	};
-
 	/* ---------- Temas e modo claro/escuro ---------- */
 
 	function normalizeTheme(theme) {
@@ -303,25 +240,6 @@ window.App = (() => {
 		return type === 'weekly' ? 'Semanal' : 'Diaria';
 	}
 
-	function variationBadge(variation) {
-		const status = (variation && variation.status) || 'pending';
-		if (status === 'pending') {
-			return '<span class="badge badge-soft-secondary"><i class="bi bi-hourglass-split me-1"></i>Pendente</span>';
-		}
-		if (status === 'first') {
-			return '<span class="badge badge-soft-secondary"><i class="bi bi-flag me-1"></i>1a contagem</span>';
-		}
-		return '<span class="badge badge-soft-secondary"><i class="bi bi-check2-circle me-1"></i>Contado</span>';
-	}
-
-	function statusMeta(status) {
-		return STATUS[status] || STATUS.pending;
-	}
-
-	function rowClass(status) {
-		return statusMeta(status).row;
-	}
-
 	function stepFor(unit) {
 		return unit === 'KG' ? '0.001' : '1';
 	}
@@ -462,7 +380,6 @@ window.App = (() => {
 	});
 
 	return {
-		STATUS,
 		THEMES,
 		api,
 		applyMode,
@@ -485,11 +402,8 @@ window.App = (() => {
 		preferredMode,
 		preferredTheme,
 		redirectToLogin,
-		rowClass,
 		setParticlesEnabled,
-		statusMeta,
 		stepFor,
 		toast,
-		variationBadge,
 	};
 })();
