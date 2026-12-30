@@ -16,9 +16,16 @@ auth_bp = Blueprint("auth", __name__)
 
 
 def safe_next(raw, default="/"):
-    """Aceita apenas caminhos internos relativos, evitando open redirect."""
+    """Aceita apenas caminhos internos relativos, evitando open redirect.
+
+    Navegadores normalizam '\\' para '/' em URLs, então '/\\evil.com' vira
+    '//evil.com'; por isso barras invertidas e caracteres de controle são
+    rejeitados além da checagem de esquema/host.
+    """
     value = str(raw or "").strip()
     if not value or not value.startswith("/") or value.startswith("//"):
+        return default
+    if "\\" in value or any(ord(char) < 32 or ord(char) == 127 for char in value):
         return default
     parsed = urlsplit(value)
     if parsed.scheme or parsed.netloc:

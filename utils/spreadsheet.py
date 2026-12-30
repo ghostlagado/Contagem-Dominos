@@ -8,6 +8,11 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 8 * 1024 * 1024
+MAX_ZIP_ENTRIES = 200
+
+
 class SpreadsheetError(Exception):
     pass
 
@@ -63,17 +68,43 @@ def _cell_column(reference):
     return value - 1
 
 
+def _read_entry(archive, name):
+    """Le um membro do ZIP com limite real de bytes descomprimidos."""
+    chunks = []
+    total = 0
+    with archive.open(name) as stream:
+        while True:
+            chunk = stream.read(64 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_UNCOMPRESSED_BYTES:
+                raise SpreadsheetError(
+                    "O conteudo descomprimido da planilha e muito grande."
+                )
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def _parse_xlsx(content):
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise SpreadsheetError("A planilha deve ter no maximo 2 MB.")
     try:
         archive = zipfile.ZipFile(io.BytesIO(content))
     except (zipfile.BadZipFile, OSError) as error:
         raise SpreadsheetError("Arquivo XLSX invalido.") from error
 
     with archive:
-        names = set(archive.namelist())
+        infos = archive.infolist()
+        if len(infos) > MAX_ZIP_ENTRIES:
+            raise SpreadsheetError("A planilha XLSX possui muitas entradas.")
+        total_size = sum(info.file_size for info in infos)
+        if total_size > MAX_UNCOMPRESSED_BYTES:
+            raise SpreadsheetError("O conteudo descomprimido da planilha e muito grande.")
+        names = {info.filename for info in infos}
         shared = []
         if "xl/sharedStrings.xml" in names:
-            root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+            root = ET.fromstring(_read_entry(archive, "xl/sharedStrings.xml"))
             for item in root:
                 if _local_name(item.tag) == "si":
                     shared.append(_texts(item))
@@ -89,7 +120,7 @@ def _parse_xlsx(content):
             sheet_name = candidates[0]
 
         try:
-            root = ET.fromstring(archive.read(sheet_name))
+            root = ET.fromstring(_read_entry(archive, sheet_name))
         except ET.ParseError as error:
             raise SpreadsheetError("Nao foi possivel ler a planilha XLSX.") from error
 
@@ -138,6 +169,8 @@ def _parse_xlsx(content):
 def parse_spreadsheet(filename, content):
     if not content:
         raise SpreadsheetError("Envie uma planilha CSV ou XLSX.")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise SpreadsheetError("A planilha deve ter no maximo 2 MB.")
     lower = (filename or "").lower()
     if lower.endswith(".xlsx"):
         return _parse_xlsx(content)

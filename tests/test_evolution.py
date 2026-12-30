@@ -54,6 +54,7 @@ class EvolutionTestCase(unittest.TestCase):
     def tearDown(self):
         with self.app.app_context():
             db.session.remove()
+            db.engine.dispose()
         self.tempdir.cleanup()
         os.environ.pop("COUNT_DATE", None)
 
@@ -553,7 +554,7 @@ class EvolutionTestCase(unittest.TestCase):
         self.assertIn(".app-navbar::after", css)
 
         sw = self.client.get("/sw.js").get_data(as_text=True)
-        self.assertIn("dominos-static-v8", sw)
+        self.assertIn("dominos-static-v9", sw)
         self.assertIn("/static/js/stock.js", sw)
         self.assertIn("/static/js/dashboard.js", sw)
 

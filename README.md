@@ -28,4 +28,28 @@ O Contagem Dominos organiza a contagem diária e semanal dos ingredientes, regis
 
 Aplicação web com autenticação, histórico auditável e interface responsiva para uso em dispositivos móveis e desktops.
 
+## Configuração de segurança
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `SESSION_COOKIE_SECURE` | `true` se `PRODUCTION=true` ou `FLASK_ENV=production` | Envia o cookie de sessão apenas over HTTPS; habilita HSTS |
+| `PRODUCTION` | `false` | Marca o ambiente de produção |
+| `TRUST_PROXY` | `false` | Habilita `ProxyFix` para usar `X-Forwarded-For`/`X-Forwarded-Proto` **somente** atrás de proxy confiável |
+| `PROXY_FIX_HOPS` | `1` | Número de proxies confiáveis |
+| `DEBUG` | `false` | Habilita debug somente em `HOST=127.0.0.1` (ou com `ALLOW_REMOTE_DEBUG=1`) |
+| `LOGIN_MAX_ATTEMPTS` | `5` | Falhas por usuário dentro da janela |
+| `LOGIN_WINDOW_MINUTES` | `10` | Janela do limite de tentativas |
+| `LOGIN_NETWORK_MAX_ATTEMPTS` | `20` | Falhas por identificador de rede (IP + User-Agent, por padrão) |
+| `LOGIN_RATE_LIMIT_MODE` | `ip_user_agent` | `ip_user_agent` (IP + User-Agent), `ip` ou `user_agent` |
+| `CONTENT_SECURITY_POLICY` | Política rígida do app | Sobrescreve o header CSP |
+| `INITIAL_ADMIN_USERNAME` / `INITIAL_ADMIN_PASSWORD` | — | Provisiona o administrador inicial em banco vazio |
+
+O limite de login usa uma tabela própria (`login_attempt`) com **falha fechada** e não depende da gravação do log de auditoria. Os identificadores de rede são armazenados apenas como hash (sem IP ou User-Agent em claro).
+
+- `ip_user_agent`: bloqueia a combinação IP + User-Agent (padrão); alterar o User-Agent cria um bucket novo.
+- `ip`: bloqueia por IP, independente do User-Agent (mais rígido contra rotação de User-Agent, mas pode afetar usuários atrás do mesmo NAT).
+- `user_agent`: bloqueia por User-Agent, independente do IP (útil contra IPs rotativos com o mesmo cliente).
+
+Em produção atrás de reverse proxy, configure `TRUST_PROXY=true` para que o IP considerado seja o do cliente (`X-Forwarded-For`); **não** habilite isso se o proxy não sobrescrever esses headers.
+
 [Código-fonte](https://github.com/ghostlagado/Contagem-Dominos)

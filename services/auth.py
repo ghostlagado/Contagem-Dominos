@@ -1,5 +1,6 @@
 """Autenticacao, hash Argon2id, sessoes, CSRF e limitacao de tentativas."""
 
+import hashlib
 import hmac
 import re
 import secrets
@@ -11,7 +12,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from flask import current_app, g, request, session
 from sqlalchemy import func
 
-from models.audit import AuditLog
+from models.audit import AuditLog, LoginAttempt
 from models.user import User
 from services.audit import AuditService
 from utils.db import db
@@ -99,19 +100,94 @@ def _login_limits():
     )
 
 
-def _failure_count(username, ip, since):
-    base = AuditLog.query.filter(
-        AuditLog.action == "login_failure",
-        AuditLog.created_at >= since,
+RATE_LIMIT_MODES = ("ip_user_agent", "ip", "user_agent")
+
+
+def _rate_limit_settings():
+    """Limites de login: por usuario e por identificador de rede (IP/UA)."""
+    max_attempts, window_minutes = _login_limits()
+    network_attempts = int(
+        current_app.config.get(
+            "LOGIN_NETWORK_MAX_ATTEMPTS", max(max_attempts, 1) * 4
+        )
     )
-    if username:
-        by_user = base.filter(
-            func.lower(AuditLog.actor_username) == username.lower()
-        ).count()
-    else:
-        by_user = 0
-    by_ip = base.filter(AuditLog.ip == ip).count() if ip else 0
-    return by_user, by_ip
+    mode = str(
+        current_app.config.get("LOGIN_RATE_LIMIT_MODE", "ip_user_agent")
+    ).strip().lower()
+    if mode not in RATE_LIMIT_MODES:
+        mode = "ip_user_agent"
+    return max_attempts, max(1, network_attempts), window_minutes, mode
+
+
+def _bucket(prefix, *parts):
+    """Identificador hashado, evitando guardar IP/User-Agent em claro."""
+    digest = hashlib.sha256(
+        "\x00".join(str(part or "") for part in parts).encode("utf-8")
+    ).hexdigest()[:32]
+    return f"{prefix}:{digest}"
+
+
+def _client_buckets(ip, mode):
+    ua = str(request.headers.get("User-Agent") or "").strip().lower()[:256]
+    if mode == "ip":
+        return [_bucket("ip", ip)]
+    if mode == "user_agent":
+        return [_bucket("ua", ua or "desconhecido")]
+    return [_bucket("ipua", ip, ua)]
+
+
+def _rate_limit_buckets(username, ip, mode):
+    buckets = [_bucket("u", username)] if username else []
+    buckets.extend(_client_buckets(ip, mode))
+    return buckets
+
+
+def _rate_limit_blocked(buckets, since, user_limit, network_limit):
+    """Bloqueio fail-closed: erro de consulta tambem nega o acesso."""
+    if not buckets:
+        return False
+    try:
+        counts = dict(
+            db.session.query(LoginAttempt.bucket, func.count(LoginAttempt.id))
+            .filter(
+                LoginAttempt.bucket.in_(buckets),
+                LoginAttempt.created_at >= since,
+            )
+            .group_by(LoginAttempt.bucket)
+            .all()
+        )
+    except Exception:
+        db.session.rollback()
+        return True
+    for bucket in buckets:
+        limit = user_limit if bucket.startswith("u:") else network_limit
+        if counts.get(bucket, 0) >= limit:
+            return True
+    return False
+
+
+def _record_rate_limit_failure(buckets):
+    """Persiste a falha; se nao for possivel gravar, bloqueia (fail-closed)."""
+    if not buckets:
+        return
+    try:
+        db.session.add_all([LoginAttempt(bucket=bucket) for bucket in buckets])
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise AuthError(LOCKED_LOGIN_ERROR, 429)
+
+
+def _clear_user_failures(username):
+    if not username:
+        return
+    try:
+        LoginAttempt.query.filter(
+            LoginAttempt.bucket == _bucket("u", username)
+        ).delete(synchronize_session=False)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
 
 
 def csrf_token():
@@ -156,16 +232,16 @@ class AuthService:
             )
             raise AuthError(GENERIC_LOGIN_ERROR, 401)
 
-        max_attempts, window_minutes = _login_limits()
+        user_limit, network_limit, window_minutes, mode = _rate_limit_settings()
         since = datetime.now(timezone.utc) - timedelta(minutes=window_minutes)
-        by_user, by_ip = _failure_count(normalized, ip, since)
-        if by_user >= max_attempts or by_ip >= max_attempts * 4:
+        buckets = _rate_limit_buckets(normalized, ip, mode)
+        if _rate_limit_blocked(buckets, since, user_limit, network_limit):
             AuditService.log(
                 "login_blocked",
                 "failure",
                 actor=normalized,
                 ip=ip,
-                details={"reason": "rate_limit"},
+                details={"reason": "rate_limit", "mode": mode},
             )
             raise AuthError(LOCKED_LOGIN_ERROR, 429)
 
@@ -181,6 +257,7 @@ class AuthService:
                 ip=ip,
                 details={"reason": "invalid_credentials"},
             )
+            _record_rate_limit_failure(buckets)
             raise AuthError(GENERIC_LOGIN_ERROR, 401)
 
         try:
@@ -191,6 +268,7 @@ class AuthService:
 
         user.last_login_at = datetime.now(timezone.utc)
         db.session.commit()
+        _clear_user_failures(normalized)
 
         AuditService.log(
             "login_success",

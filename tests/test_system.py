@@ -63,6 +63,7 @@ class SystemTestCase(unittest.TestCase):
     def tearDown(self):
         with self.app.app_context():
             db.session.remove()
+            db.engine.dispose()
         self.tempdir.cleanup()
         os.environ.pop("COUNT_DATE", None)
 
@@ -1040,7 +1041,7 @@ class SystemTestCase(unittest.TestCase):
 
         service_worker = self.client.get("/sw.js").get_data(as_text=True)
         self.assertIn("CACHE_NAME", service_worker)
-        self.assertIn("dominos-static-v8", service_worker)
+        self.assertIn("dominos-static-v9", service_worker)
         self.assertIn("request.mode === 'navigate'", service_worker)
         self.assertNotIn("'/count'", service_worker)
         self.assertEqual(
@@ -1216,7 +1217,13 @@ class MigrationTestCase(unittest.TestCase):
         self.assertIn("Mussarela;10;8;KG", pulse)
 
         # Executar novamente nao recria nem falha (migracao idempotente)
-        create_app(config)
+        repeated = create_app(config)
+        with app.app_context():
+            db.session.remove()
+            db.engine.dispose()
+        with repeated.app_context():
+            db.session.remove()
+            db.engine.dispose()
 
 
 if __name__ == "__main__":

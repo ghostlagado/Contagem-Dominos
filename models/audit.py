@@ -34,3 +34,19 @@ class AuditLog(db.Model):
 
     # Sem senhas, tokens ou dados sensiveis; apenas metadados da operacao.
     details = db.Column(db.Text, nullable=True)
+
+
+class LoginAttempt(db.Model):
+    """Falhas de autenticacao por bucket (usuario, IP e/ou User-Agent)."""
+
+    __tablename__ = "login_attempt"
+
+    id = db.Column(db.Integer, primary_key=True, nullable=False)
+    # Hash do identificador: nao armazena IP ou User-Agent em claro.
+    bucket = db.Column(db.String(96), nullable=False, index=True)
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+        index=True,
+    )

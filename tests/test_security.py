@@ -40,6 +40,7 @@ class SecurityTestCase(unittest.TestCase):
         SESSIONS.clear()
         with self.app.app_context():
             db.session.remove()
+            db.engine.dispose()
         self.tempdir.cleanup()
 
     def token_from_login(self, client):
@@ -720,7 +721,7 @@ class SecurityTestCase(unittest.TestCase):
         self.assertNotIn("mobile-dock", login_page)
 
         sw = admin.get("/sw.js").get_data(as_text=True)
-        self.assertIn("dominos-static-v8", sw)
+        self.assertIn("dominos-static-v9", sw)
         self.assertIn("/static/js/theme.js", sw)
         self.assertIn("request.mode === 'navigate'", sw)
         self.assertNotIn("'/count'", sw)
@@ -778,6 +779,8 @@ class SecurityTestCase(unittest.TestCase):
             product = db.session.get(Product, 1)
             self.assertEqual(product.name, "Mussarela")
             self.assertIsNotNone(User.query.count() == 0)
+            db.session.remove()
+            db.engine.dispose()
 
         fresh_dir = tempfile.TemporaryDirectory()
         self.addCleanup(fresh_dir.cleanup)
@@ -809,6 +812,10 @@ class SecurityTestCase(unittest.TestCase):
                     self.assertEqual(User.query.count(), 1)
                     self.assertIsNone(User.query.filter_by(username="outro.admin").first())
         self.assertIn("init-admin", fresh_app.cli.commands)
+        for extra_app in (fresh_app, reopened):
+            with extra_app.app_context():
+                db.session.remove()
+                db.engine.dispose()
 
 
 if __name__ == "__main__":

@@ -40,6 +40,7 @@ class ConsumptionTestCase(unittest.TestCase):
     def tearDown(self):
         with self.app.app_context():
             db.session.remove()
+            db.engine.dispose()
         self.tempdir.cleanup()
         os.environ.pop("COUNT_DATE", None)
 

@@ -19,7 +19,12 @@ from utils.counting import (
 from utils.db import db
 from utils.http import payload
 from utils.infos import BadRequest, Conflict, Created, NotFound, Success
-from utils.spreadsheet import SpreadsheetError, normalize_header, parse_spreadsheet
+from utils.spreadsheet import (
+    MAX_UPLOAD_BYTES,
+    SpreadsheetError,
+    normalize_header,
+    parse_spreadsheet,
+)
 
 # Blueprint dos produtos
 products_bp = Blueprint("Produtos", __name__)
@@ -112,7 +117,16 @@ def import_products():
             "msg": "Selecione uma planilha CSV ou XLSX.",
             "errors": ["Selecione uma planilha CSV ou XLSX."],
         }), 400
-    if rq.content_length and rq.content_length > 2 * 1024 * 1024:
+    if rq.content_length and rq.content_length > MAX_UPLOAD_BYTES:
+        return jsonify({
+            "ok": False,
+            "status": "BadRequest",
+            "msg": "A planilha deve ter no maximo 2 MB.",
+            "errors": ["A planilha deve ter no maximo 2 MB."],
+        }), 400
+
+    content = file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
         return jsonify({
             "ok": False,
             "status": "BadRequest",
@@ -121,7 +135,7 @@ def import_products():
         }), 400
 
     try:
-        rows = parse_spreadsheet(file.filename, file.read())
+        rows = parse_spreadsheet(file.filename, content)
     except SpreadsheetError as error:
         return jsonify({
             "ok": False,

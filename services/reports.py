@@ -7,11 +7,22 @@ from models.counting import Closing
 from utils.counting import closing_summary, cycle_tolerance, serialize_item
 
 
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
 def number(value):
     if value is None:
         return ""
     text = f"{float(value):.3f}".rstrip("0").rstrip(".")
     return text.replace(".", ",")
+
+
+def csv_text(value):
+    """Neutraliza formula injection em celulas de texto exportadas para Excel."""
+    text = "" if value is None else str(value)
+    if text.startswith(FORMULA_PREFIXES):
+        return "'" + text
+    return text
 
 
 class ReportService:
@@ -85,12 +96,12 @@ class ReportService:
                 else item.quantity
             )
             writer.writerow([
-                item.product_name,
+                csv_text(item.product_name),
                 number(item.od_quantity),
                 number(item.quantity),
                 number(item.grams),
                 number(consolidated),
-                item.unit,
+                csv_text(item.unit),
             ])
         return "\ufeff" + buffer.getvalue()
 
@@ -107,9 +118,9 @@ class ReportService:
                 else item.quantity
             )
             writer.writerow([
-                item.product_name,
+                csv_text(item.product_name),
                 number(item.od_quantity),
                 number(consolidated),
-                item.unit,
+                csv_text(item.unit),
             ])
         return "\ufeff" + buffer.getvalue()

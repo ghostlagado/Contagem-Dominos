@@ -24,10 +24,12 @@ from flask import (
 )
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from models import (  # noqa: F401
     AuditLog,
     Closing,
+    LoginAttempt,
     ClosingItem,
     Correction,
     OrderVolume,
@@ -54,10 +56,20 @@ from utils.socket import socket
 
 BASE_DIR = Path(__file__).resolve().parent
 
-DEBUG = str(os.getenv("DEBUG"))
-DEBUG = True if DEBUG.upper() in ("TRUE", "YES") else False
+DEBUG = str(os.getenv("DEBUG")).strip().lower() in ("true", "yes", "1", "sim")
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = os.getenv("PORT", 5000)
+
+DEFAULT_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "font-src 'self' https://cdn.jsdelivr.net data:; "
+    "img-src 'self' data:; "
+    "connect-src 'self' ws: wss:; "
+    "worker-src 'self'; manifest-src 'self'; "
+    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+)
 
 PAGE_ENDPOINTS = {
     "home": "count",
@@ -460,6 +472,7 @@ def _load_secret_key(app):
         if value:
             app.config["SECRET_KEY"] = value
             return
+    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     value = secrets.token_hex(32)
     secret_file.write_text(value)
     try:
@@ -469,24 +482,37 @@ def _load_secret_key(app):
     app.config["SECRET_KEY"] = value
 
 
-def _configure_security(app):
+def _configure_security(app, config=None):
     app.config.setdefault("SESSION_COOKIE_HTTPONLY", True)
     if not app.config.get("SESSION_COOKIE_SAMESITE"):
         app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config.setdefault("SESSION_COOKIE_NAME", "dominos_session")
-    if "SESSION_COOKIE_SECURE" not in app.config:
-        app.config["SESSION_COOKIE_SECURE"] = _env_bool(
-            "SESSION_COOKIE_SECURE",
-            str(os.getenv("FLASK_ENV", "")).lower() == "production",
+    raw_secure = os.getenv("SESSION_COOKIE_SECURE")
+    if raw_secure is not None:
+        app.config["SESSION_COOKIE_SECURE"] = _env_bool("SESSION_COOKIE_SECURE", False)
+    elif not config or "SESSION_COOKIE_SECURE" not in config:
+        # Flask ja traz SESSION_COOKIE_SECURE=False no default_config.
+        app.config["SESSION_COOKIE_SECURE"] = (
+            str(os.getenv("FLASK_ENV", "")).lower() == "production"
+            or _env_bool("PRODUCTION", False)
         )
     if "PERMANENT_SESSION_LIFETIME" not in app.config:
         minutes = int(os.getenv("SESSION_MINUTES", "60") or "60")
         app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(
             minutes=max(5, minutes)
         )
+    app.config.setdefault("CONTENT_SECURITY_POLICY", DEFAULT_CSP)
     app.config.setdefault("CSRF_ENABLED", True)
     app.config.setdefault("LOGIN_MAX_ATTEMPTS", 5)
     app.config.setdefault("LOGIN_WINDOW_MINUTES", 10)
+    app.config.setdefault(
+        "LOGIN_RATE_LIMIT_MODE",
+        os.getenv("LOGIN_RATE_LIMIT_MODE", "ip_user_agent"),
+    )
+    if "LOGIN_NETWORK_MAX_ATTEMPTS" not in app.config:
+        raw_limit = os.getenv("LOGIN_NETWORK_MAX_ATTEMPTS")
+        if raw_limit:
+            app.config["LOGIN_NETWORK_MAX_ATTEMPTS"] = int(raw_limit)
     _load_secret_key(app)
 
 
@@ -523,8 +549,14 @@ def create_app(config=None):
     if config:
         app.config.update(config)
 
-    _configure_security(app)
+    _configure_security(app, config)
     os.makedirs(app.instance_path, exist_ok=True)
+
+    if _env_bool("TRUST_PROXY", False):
+        hops = max(1, int(os.getenv("PROXY_FIX_HOPS", "1") or "1"))
+        app.wsgi_app = ProxyFix(
+            app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops, x_port=hops
+        )
 
     socket.init_app(app=app)
     db.init_app(app)
@@ -604,6 +636,13 @@ def create_app(config=None):
         response.headers.setdefault(
             "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
         )
+        csp = app.config.get("CONTENT_SECURITY_POLICY")
+        if csp:
+            response.headers.setdefault("Content-Security-Policy", csp)
+        if app.config.get("SESSION_COOKIE_SECURE"):
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000"
+            )
         path = request.path
         if (
             path != "/offline"
@@ -735,10 +774,19 @@ def create_app(config=None):
 app = create_app()
 
 if __name__ == "__main__":
+    if (
+        DEBUG
+        and HOST not in ("127.0.0.1", "localhost", "::1")
+        and not _env_bool("ALLOW_REMOTE_DEBUG", False)
+    ):
+        raise RuntimeError(
+            "DEBUG nao pode ser usado com HOST externo; use somente em 127.0.0.1 "
+            "ou defina ALLOW_REMOTE_DEBUG=1 em ambiente isolado."
+        )
     socket.run(
         app=app,
         debug=DEBUG,
         host=HOST,
         port=PORT,
-        allow_unsafe_werkzeug=True,
+        allow_unsafe_werkzeug=DEBUG,
     )
