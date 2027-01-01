@@ -4,7 +4,8 @@
 
 O Contagem Dominos organiza a contagem diária e semanal dos ingredientes, registra movimentações e compara o consumo esperado com o estoque contado para ajudar a identificar desperdícios e sobras.
 
-![Tela de contagem diária](docs/screenshots/contagem-diaria.png)
+<!-- ![Tela de contagem diária](docs/screenshots/contagem-diaria.png) -->
+<img width="1358" height="768" alt="image" src="https://github.com/user-attachments/assets/4f347fce-5468-4c1e-a22b-72bc2d986183" />
 
 ## Destaques
 
@@ -51,5 +52,3 @@ O limite de login usa uma tabela própria (`login_attempt`) com **falha fechada*
 - `user_agent`: bloqueia por User-Agent, independente do IP (útil contra IPs rotativos com o mesmo cliente).
 
 Em produção atrás de reverse proxy, configure `TRUST_PROXY=true` para que o IP considerado seja o do cliente (`X-Forwarded-For`); **não** habilite isso se o proxy não sobrescrever esses headers.
-
-[Código-fonte](https://github.com/ghostlagado/Contagem-Dominos)
